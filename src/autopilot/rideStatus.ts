@@ -100,6 +100,20 @@ export interface RideRowInput {
 
 const WAITING = 'Waiting for first check';
 
+/**
+ * Order for the refreshing status lists: Today and the pocket screen.
+ *
+ * Single LL watches come first, in the order they were given, so a long
+ * regular list cannot push one under "+ N more". Regular watches keep
+ * priority order. This does not feed booking or the scan.
+ */
+export function statusListOrder(targets: WatchTarget[]): WatchTarget[] {
+  const regular = targets
+    .filter(target => !target.ill)
+    .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
+  return [...targets.filter(target => target.ill), ...regular];
+}
+
 function heldFor(
   bookings: LLMP[] | undefined,
   experienceId: string

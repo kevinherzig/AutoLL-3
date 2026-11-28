@@ -343,6 +343,25 @@ describe('Today', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('lists a Single LL watch ahead of a higher-priority Multi Pass', () => {
+    const ill = '16767284';
+    setup({
+      enabled: true,
+      status: { ...OFF, mode: 'approach', polls: 1 },
+      targets: [
+        { experienceId: DB, rank: 1, autoBook: true },
+        { experienceId: ill, rank: 9, ill: true },
+      ],
+      experiences: [llExperience(DB), llExperience(ill)],
+    });
+    const rows = within(
+      screen.getByRole('list', { name: 'Rides being watched' })
+    ).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent(llExperience(ill).name);
+    expect(rows[0]).toHaveTextContent('Single LL');
+    expect(rows[1]).toHaveTextContent(llExperience(DB).name);
+  });
+
   // A forgotten dry run would look like a broken booker, so it is loud.
   it('shows a prominent banner while a dry run is on', () => {
     setup({ dryRun: true });

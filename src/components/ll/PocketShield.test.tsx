@@ -770,6 +770,31 @@ describe('the pocket shield', () => {
     expect(screen.queryByText('Ride 6')).not.toBeInTheDocument();
   });
 
+  it('keeps a low-ranked Single LL on screen instead of under the rest', () => {
+    setup({
+      targetsHere: [
+        ...[1, 2, 3, 4, 5].map(rank => ({
+          experienceId: `ride-${rank}`,
+          name: `Ride ${rank}`,
+          rank,
+          autoBook: true,
+        })),
+        {
+          experienceId: 'ill',
+          name: 'Seven Dwarfs Mine Train',
+          rank: 9,
+          ill: true,
+        },
+      ],
+      status: { mode: 'approach', consecutiveFailures: 0, polls: 1 },
+    });
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Seven Dwarfs Mine Train');
+    expect(rows[0]).toHaveTextContent('Single LL');
+    expect(screen.queryByText('Ride 5')).not.toBeInTheDocument();
+    expect(screen.getByText('+ 1 more')).toBeInTheDocument();
+  });
+
   it('says when Disney has asked Autopilot to slow down', () => {
     resetPushback();
     noteThrottle(60_000);

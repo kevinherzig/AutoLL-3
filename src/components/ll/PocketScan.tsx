@@ -6,7 +6,7 @@ import {
   recentPushback,
   subscribePushback,
 } from '@/autopilot/pushback';
-import { rideRows } from '@/autopilot/rideStatus';
+import { rideRows, statusListOrder } from '@/autopilot/rideStatus';
 import { syncedParkTimeAt } from '@/autopilot/schedule';
 import { modeText } from '@/autopilot/status';
 import { WatchTarget } from '@/autopilot/watchlist';
@@ -63,9 +63,7 @@ export default function PocketScan({
     lastPushback
   );
   const recent = recentPushback(pushback);
-  const targets = [...autopilot.targetsHere].sort(
-    (a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)
-  );
+  const targets = statusListOrder(autopilot.targetsHere);
   const rows = rideRows({
     targets,
     checks: autopilot.rideChecks,

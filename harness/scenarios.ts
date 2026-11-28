@@ -141,6 +141,48 @@ const idle: PollerStatus = {
   secondsToTarget: undefined,
 };
 
+/**
+ * Single LL watches sit at the end, with worse ranks than the Multi Passes,
+ * so a status list that only sorts by rank would bury them.
+ */
+function illFirstPlan(): WatchTarget[] {
+  return [
+    target(IDS.spaceMountain, { autoBook: true, rank: 1 }),
+    target(IDS.hauntedMansion, { autoModify: true, rank: 2 }),
+    target(IDS.jungleCruise, { autoBook: true, paused: true, rank: 3 }),
+    target('80010110', { autoBook: true, rank: 4 }),
+    target('80010114', { autoBook: true, rank: 5 }),
+    target('80010176', { autoBook: true, rank: 6 }),
+    target(IDS.mineTrain, { ill: true, rank: 99 }),
+    target(IDS.tron, { ill: true, rank: 8 }),
+  ];
+}
+
+function illFirstAutopilot(): Partial<AutopilotState> {
+  const plan = illFirstPlan();
+  return {
+    ...running,
+    targets: plan,
+    targetsHere: plan,
+    isWatched: id => plan.some(item => item.experienceId === id),
+    status: {
+      ...idle,
+      mode: 'approach',
+      polls: 4,
+    },
+    rideChecks: {
+      [IDS.mineTrain]: {
+        experienceId: IDS.mineTrain,
+        name: nameOf(IDS.mineTrain),
+        at: inMinutes(-1),
+        message: `${ILL_ALERT} · $12`,
+        level: 'info',
+        checks: 2,
+      },
+    },
+  };
+}
+
 export const SCENARIOS: Scenario[] = [
   {
     id: 'off',
@@ -270,6 +312,25 @@ export const SCENARIOS: Scenario[] = [
         },
       } satisfies Record<string, RideCheck>,
     },
+  },
+  {
+    id: 'ill-first',
+    title: 'Single LL first on Today',
+    blurb:
+      'Seven Dwarfs and TRON are Single LL watches with worse ranks than the Multi Passes. The status list still shows them first. The plan below stays in rank order.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: seedCommon,
+    autopilot: illFirstAutopilot(),
+  },
+  {
+    id: 'ill-pocket',
+    title: 'Single LL first on the pocket screen',
+    blurb:
+      'Six Multi Passes would push the Single LL watches under "+ N more" if the list followed rank. They stay on screen, ahead of the Multi Passes.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: seedCommon,
+    pocket: true,
+    autopilot: illFirstAutopilot(),
   },
   {
     id: 'pocket',

@@ -2,7 +2,7 @@ import { LLMP } from '@/api/itinerary';
 import { DateTime, ParkTime } from '@/datetime';
 import { TODAY } from '@/testing';
 
-import { messageForLog, rideRows } from './rideStatus';
+import { messageForLog, rideRows, statusListOrder } from './rideStatus';
 import { WatchTarget } from './watchlist';
 
 const at = (h: number, m = 0) => new ParkTime(h, m);
@@ -116,6 +116,25 @@ describe('rideRows()', () => {
     });
     expect(rows[0]?.held).toEqual({ start: at(14), end: at(15) });
     expect(rows[0]?.message).toBe('Waiting for first check');
+  });
+});
+
+describe('statusListOrder()', () => {
+  it('lifts Single LL watches without reordering either group', () => {
+    const ordered = statusListOrder([
+      target('space', 'Space Mountain', { rank: 1, autoBook: true }),
+      target('late', 'Seven Dwarfs Mine Train', { rank: 9, ill: true }),
+      target('haunt', 'Haunted Mansion', { rank: 2, autoModify: true }),
+      target('tron', 'TRON', { rank: 3, ill: true }),
+      target('unranked', 'Jungle Cruise', { autoBook: true }),
+    ]);
+    expect(ordered.map(item => item.experienceId)).toEqual([
+      'late',
+      'tron',
+      'space',
+      'haunt',
+      'unranked',
+    ]);
   });
 });
 

@@ -11,7 +11,7 @@ import { describeMode } from '@/autopilot/describe';
 import { latestActivity } from '@/autopilot/events';
 import { loadPendingSearch } from '@/autopilot/nextll';
 import { PlanReview, checkPlan, planReview } from '@/autopilot/plancheck';
-import { rideRows } from '@/autopilot/rideStatus';
+import { rideRows, statusListOrder } from '@/autopilot/rideStatus';
 import useQuarantine from '@/autopilot/useQuarantine';
 import {
   screenAwakeStatus,
@@ -141,7 +141,7 @@ export default function Today({ ref }: HomeTabProps) {
     (a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)
   );
   const rides = rideRows({
-    targets: plan,
+    targets: statusListOrder(targetsHere),
     checks: rideChecks,
     bookingLog,
     lastSkip,
