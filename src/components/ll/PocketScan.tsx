@@ -163,6 +163,9 @@ export default function PocketScan({
                   )}
                 </p>
               )}
+              {row.paused && row.message !== 'Paused' && (
+                <p className="text-sm text-gray-500">Paused</p>
+              )}
             </li>
           ))}
         </ul>
