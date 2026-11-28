@@ -9,6 +9,7 @@ import {
 import { checklist, windowsKey } from '@/autopilot/checklist';
 import { describeMode } from '@/autopilot/describe';
 import { latestActivity } from '@/autopilot/events';
+import { heldSingleLL } from '@/autopilot/ill';
 import { loadPendingSearch } from '@/autopilot/nextll';
 import { PlanReview, checkPlan, planReview } from '@/autopilot/plancheck';
 import { rideRows, statusListOrder } from '@/autopilot/rideStatus';
@@ -146,6 +147,9 @@ export default function Today({ ref }: HomeTabProps) {
     bookingLog,
     lastSkip,
     held,
+    bookedIllIds: new Set(
+      heldSingleLL(plans, park.id, bookingDate).map(item => item.experienceId)
+    ),
     nameOf,
   });
   const soundStatus = useSyncExternalStore(

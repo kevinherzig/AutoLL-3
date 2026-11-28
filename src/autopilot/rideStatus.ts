@@ -31,6 +31,8 @@ export interface RideStatusRow {
   held?: { start: ParkTime; end?: ParkTime };
   /** A paid Single Lightning Lane watch. Alert only. */
   ill?: boolean;
+  /** This Single LL watch is for a return the party already holds. */
+  bookedIll?: boolean;
 }
 
 /**
@@ -81,7 +83,11 @@ export function messageForLog(entry: BookingLogEntry): {
     case 'ill':
       return {
         level: 'info',
-        message: entry.detail ? `${ILL_ALERT} · ${entry.detail}` : ILL_ALERT,
+        message: entry.detail?.startsWith('Better Single LL')
+          ? entry.detail
+          : entry.detail
+            ? `${ILL_ALERT} · ${entry.detail}`
+            : ILL_ALERT,
       };
   }
 }
@@ -94,6 +100,8 @@ export interface RideRowInput {
   bookingLog?: BookingLogEntry[];
   lastSkip?: Skip;
   held?: LLMP[];
+  /** Experience ids of Single LL passes already held, for the status mark. */
+  bookedIllIds?: ReadonlySet<string>;
   /** Names a target when the tipboard has not loaded it. */
   nameOf?: (target: WatchTarget) => string;
 }
@@ -140,6 +148,7 @@ export function rideRows({
   bookingLog = [],
   lastSkip,
   held,
+  bookedIllIds,
   nameOf = target => target.name ?? target.experienceId,
 }: RideRowInput): RideStatusRow[] {
   return targets.map(target => {
@@ -193,6 +202,9 @@ export function rideRows({
       level,
       ...(count !== undefined ? { checks: count } : {}),
       ...(target.ill ? { ill: true } : {}),
+      ...(target.ill && bookedIllIds?.has(target.experienceId)
+        ? { bookedIll: true }
+        : {}),
       held: heldFor(held, target.experienceId),
     };
   });

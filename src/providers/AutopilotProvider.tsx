@@ -49,7 +49,7 @@ import {
 } from '@/autopilot/autoswap';
 import { addLogEntry, describeFailure } from '@/autopilot/bookinglog';
 import { skipText } from '@/autopilot/events';
-import { ILL_ALERT, scanIll } from '@/autopilot/ill';
+import { ILL_ALERT, heldSingleLL, scanIll } from '@/autopilot/ill';
 import {
   activeScheduledDropTimes,
   learnedDropTimes,
@@ -2362,7 +2362,11 @@ export default function AutopilotProvider({
       // here offers, holds, or buys one. A ride the booking loop already
       // described keeps that line; the alert still fires once per offer.
       if (!stale()) {
-        const ill = scanIll(experiences, activeTargets);
+        const ill = scanIll(
+          experiences,
+          activeTargets,
+          heldSingleLL(currentPlans, park.id, date)
+        );
         const seen = illSeenRef.current;
         const nextSeen = new Set<string>();
         for (const row of [...ill.quiet, ...ill.alert]) {
@@ -2373,9 +2377,12 @@ export default function AutopilotProvider({
           if (!row.key) continue;
           nextSeen.add(row.key);
           if (seen.has(row.key)) continue;
+          const better = row.key?.startsWith('better|');
           fireAlert({
-            title: `${row.name}: Single LL`,
-            body: ILL_ALERT,
+            title: better
+              ? `Better Single LL time: ${row.name}`
+              : `${row.name}: Single LL`,
+            body: better ? row.message : ILL_ALERT,
             tag: `${NOTIFICATION_TAG_NAMESPACE}ill-${date}-${row.experienceId}`,
           });
           const entry = {
@@ -2383,7 +2390,11 @@ export default function AutopilotProvider({
             at: syncedParkTime(),
             status: 'ill' as const,
             ...(row.returnTime ? { returnTime: row.returnTime } : {}),
-            ...(row.price ? { detail: row.price } : {}),
+            ...(better
+              ? { detail: row.message }
+              : row.price
+                ? { detail: row.price }
+                : {}),
           };
           setBookingLog(prev => addLogEntry(prev, entry));
           setSessionLog(prev => addLogEntry(prev, entry));
@@ -2914,6 +2925,31 @@ export default function AutopilotProvider({
     [park.id, bookingDate]
   );
 
+  const setIllImprovement = useCallback(
+    (experienceId: string, minutes?: number) => {
+      setTargets(prev =>
+        prev.map(target => {
+          if (
+            target.experienceId !== experienceId ||
+            !targetApplies(target, park.id, bookingDate)
+          ) {
+            return target;
+          }
+          const next = { ...target };
+          if (
+            typeof minutes === 'number' &&
+            Number.isFinite(minutes) &&
+            minutes >= 1
+          ) {
+            next.minImprovementMinutes = minutes;
+          } else delete next.minImprovementMinutes;
+          return next;
+        })
+      );
+    },
+    [park.id, bookingDate]
+  );
+
   const setIllMaxPrice = useCallback(
     (experienceId: string, dollars?: number) => {
       setTargets(prev =>
@@ -2990,6 +3026,7 @@ export default function AutopilotProvider({
         watchIll,
         stopIll,
         setIllMaxPrice,
+        setIllImprovement,
         togglePasskey,
         passkeyStatus,
         notifications,

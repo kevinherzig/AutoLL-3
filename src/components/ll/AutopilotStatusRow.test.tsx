@@ -28,6 +28,7 @@ const state: AutopilotState = {
   watchIll: () => {},
   stopIll: () => {},
   setIllMaxPrice: () => {},
+  setIllImprovement: () => {},
   togglePasskey: () => {},
   passkeyStatus: 'off',
   notifications: 'granted',

@@ -185,6 +185,11 @@ export function isLLMP(booking: Booking): booking is LLMP {
   return booking.type === 'LL' && booking.subtype === 'MP';
 }
 
+/** A paid Single Lightning Lane (itinerary kind STANDARD). */
+export function isLLSP(booking: Booking): booking is LightningLane {
+  return booking.type === 'LL' && booking.subtype === 'SP';
+}
+
 /**
  * A Multiple Experiences Pass: the anytime, pick-one-of-several pass Disney
  * issues when an attraction you hold goes down.

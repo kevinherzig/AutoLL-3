@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from 'react';
+import { use, useSyncExternalStore } from 'react';
 
 import { LLMP } from '@/api/itinerary';
+import { heldSingleLL } from '@/autopilot/ill';
 import {
   lastPushback,
   recentPushback,
@@ -12,6 +13,9 @@ import { modeText } from '@/autopilot/status';
 import { WatchTarget } from '@/autopilot/watchlist';
 import { Time } from '@/components/Time';
 import { AutopilotState } from '@/contexts/AutopilotContext';
+import BookingDateContext from '@/contexts/BookingDateContext';
+import ParkContext from '@/contexts/ParkContext';
+import PlansContext from '@/contexts/PlansContext';
 import { ParkTime, formatDate, parkDate } from '@/datetime';
 
 /** About five rides fit a 360px-wide phone without scrolling. */
@@ -63,6 +67,10 @@ export default function PocketScan({
     lastPushback
   );
   const recent = recentPushback(pushback);
+  const { plans } = use(PlansContext);
+  const { park } = use(ParkContext);
+  const { bookingDate: selectedDate } = use(BookingDateContext);
+  const day = bookingDate ?? selectedDate;
   const targets = statusListOrder(autopilot.targetsHere);
   const rows = rideRows({
     targets,
@@ -71,6 +79,9 @@ export default function PocketScan({
     lastSkip: autopilot.lastSkip,
     held: held.filter(
       booking => !bookingDate || parkDate(booking.start) === bookingDate
+    ),
+    bookedIllIds: new Set(
+      heldSingleLL(plans, park.id, day).map(item => item.experienceId)
     ),
     nameOf: (target: WatchTarget) => target.name ?? target.experienceId,
   });
@@ -161,8 +172,16 @@ export default function PocketScan({
                   )}
                 </p>
               )}
-              {row.ill && (
-                <p className="text-sm text-gray-400">Single LL · alert only</p>
+              {row.bookedIll ? (
+                <p className="text-sm text-gray-400">
+                  Booked · watching for better
+                </p>
+              ) : (
+                row.ill && (
+                  <p className="text-sm text-gray-400">
+                    Single LL · alert only
+                  </p>
+                )
               )}
               {row.paused && row.message !== 'Paused' && (
                 <p className="text-sm text-gray-500">Paused</p>

@@ -40,19 +40,26 @@ export default function RideStatusList({ rows }: { rows: RideStatusRow[] }) {
           <p className={`break-words ${LEVEL_CLASS[row.level]}`}>
             {row.message}
           </p>
-          {row.ill && row.message.startsWith('Single LL available') && (
-            <p>
-              <a
-                className="underline"
-                href={DISNEY_APP_URL}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open Disney
-              </a>
-              <span className="text-gray-500"> · alert only</span>
+          {row.bookedIll && !row.message.startsWith('Booked ·') && (
+            <p className="text-xs text-gray-600">
+              Booked · watching for better
             </p>
           )}
+          {row.ill &&
+            (row.message.startsWith('Single LL available') ||
+              row.message.startsWith('Better Single LL')) && (
+              <p>
+                <a
+                  className="underline"
+                  href={DISNEY_APP_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open Disney
+                </a>
+                <span className="text-gray-500"> · alert only</span>
+              </p>
+            )}
           <p className="text-xs text-gray-500">
             {row.held && (
               <>

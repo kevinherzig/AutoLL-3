@@ -135,6 +135,21 @@ function BookingAction({ entry }: { entry: BookingLogEntry }) {
         </>
       );
     case 'ill':
+      if (entry.detail?.startsWith('Better Single LL')) {
+        return (
+          <>
+            {entry.detail}{' '}
+            <a
+              className="underline"
+              href={DISNEY_APP_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open Disney
+            </a>
+          </>
+        );
+      }
       return (
         <>
           <b>{entry.name}</b>: {ILL_ALERT}

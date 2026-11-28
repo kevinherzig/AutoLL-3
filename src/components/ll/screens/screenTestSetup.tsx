@@ -101,6 +101,7 @@ export function renderScreen(
     watchIll: jest.fn(),
     stopIll: jest.fn(),
     setIllMaxPrice: jest.fn(),
+    setIllImprovement: jest.fn(),
     togglePasskey: jest.fn(),
     requestNotifications: jest.fn(),
   };

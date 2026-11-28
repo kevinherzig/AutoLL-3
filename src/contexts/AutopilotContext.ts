@@ -117,6 +117,11 @@ export interface AutopilotState {
   stopIll: (experienceId: string) => void;
   /** Dollars. Omit to clear the cap. */
   setIllMaxPrice: (experienceId: string, dollars?: number) => void;
+  /**
+   * Minutes earlier a new Single LL return must be. Omit to use the 30-minute
+   * bar. The scan never requires more than 30.
+   */
+  setIllImprovement: (experienceId: string, minutes?: number) => void;
   /** Mark an easy early target as the day's optional passkey. */
   togglePasskey: (experienceId: string) => void;
   /** Whether Disney has confirmed the Tier 1 limit is lifted for the selected party. */
@@ -194,6 +199,7 @@ export default createContext<AutopilotState>({
   watchIll: () => undefined,
   stopIll: () => undefined,
   setIllMaxPrice: () => undefined,
+  setIllImprovement: () => undefined,
   togglePasskey: () => undefined,
   passkeyStatus: 'off',
   notifications: 'unsupported',

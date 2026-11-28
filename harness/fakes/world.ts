@@ -3,6 +3,7 @@ import {
   Booking,
   EntitledGuest,
   LLMP,
+  LightningLane,
   ParkPass,
   Reservation,
   isLLMP,
@@ -221,6 +222,22 @@ export function llmp(
     cancellable: true,
     modifiable: true,
     guests: holders,
+  };
+}
+
+/** A paid Single Lightning Lane. Not modifiable through the Multi Pass move. */
+export function llsp(
+  expId: string,
+  start: ParkTime,
+  date = parkDate(),
+  guests: Guest[] = party
+): LightningLane {
+  const pass = llmp(expId, start, date, guests);
+  return {
+    ...pass,
+    subtype: 'SP',
+    cancellable: false,
+    modifiable: false,
   };
 }
 

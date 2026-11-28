@@ -1,6 +1,8 @@
+import { Booking, LightningLane, isLLSP } from '@/api/itinerary';
 import { Experience } from '@/api/ll';
-import { ParkTime, formatTime } from '@/datetime';
+import { ParkTime, formatTime, parkDate } from '@/datetime';
 
+import { improvementBar, improvementMinutes } from './automodify';
 import { WatchTarget, inWindow } from './watchlist';
 
 /**
@@ -10,6 +12,65 @@ import { WatchTarget, inWindow } from './watchlist';
  * calls a hold, offer, or checkout.
  */
 export const ILL_ALERT = 'Single LL available — buy in the Disney app';
+
+/** Status mark for a Single LL the party already holds. */
+export const BOOKED_ILL = 'Booked · watching for better';
+
+/**
+ * The alert when the tipboard has an earlier return than the one held.
+ *
+ * Alert only. Nothing in this module changes the reservation.
+ */
+export function betterIllMessage(
+  name: string,
+  next: ParkTime,
+  held: ParkTime
+): string {
+  return `Better Single LL time for ${name}: ${formatTime(next)} (you have ${formatTime(held)}) — change it in the Disney app`;
+}
+
+export interface HeldSingleLL {
+  experienceId: string;
+  name: string;
+  returnTime: ParkTime;
+}
+
+/**
+ * Single Lightning Lanes already on the itinerary for this park and day.
+ *
+ * One per attraction: the earliest return, which is the one a better time
+ * would replace. Read from plans the app already loaded. No new request.
+ */
+export function heldSingleLL(
+  plans: Booking[],
+  parkId: string,
+  date: string
+): HeldSingleLL[] {
+  const byId = new Map<string, HeldSingleLL>();
+  for (const plan of plans) {
+    if (!isLLSP(plan) || plan.park.id !== parkId) continue;
+    const when = heldReturn(plan);
+    if (!when || parkDate(when) !== date) continue;
+    const next = {
+      experienceId: plan.facilityId,
+      name: plan.name,
+      returnTime: when.time,
+    };
+    const prior = byId.get(plan.facilityId);
+    if (!prior || +next.returnTime < +prior.returnTime) {
+      byId.set(plan.facilityId, next);
+    }
+  }
+  return [...byId.values()];
+}
+
+function heldReturn(
+  plan: LightningLane
+): { date: string; time: ParkTime } | undefined {
+  const start = plan.start;
+  if (!start.time) return undefined;
+  return { date: start.date, time: start.time };
+}
 
 /**
  * Disney World's own site, the same origin the signed-in WDW client already
@@ -27,6 +88,34 @@ export interface IllUpdate {
   key?: string;
   returnTime?: ParkTime;
   price?: string;
+}
+
+function bookedIllUpdate(
+  experience: Experience | undefined,
+  target: WatchTarget,
+  booking: HeldSingleLL,
+  name: string
+): IllUpdate {
+  const id = target.experienceId;
+  const time = experience?.individual?.available
+    ? experience.individual.nextAvailableTime
+    : undefined;
+  const base = {
+    experienceId: id,
+    name,
+    message: BOOKED_ILL,
+    level: 'info' as const,
+  };
+  if (!time || !inWindow(time, target)) return base;
+  if (improvementMinutes(booking.returnTime, time) < improvementBar(target)) {
+    return base;
+  }
+  return {
+    ...base,
+    message: betterIllMessage(name, time, booking.returnTime),
+    key: `better|${id}|${String(time)}`,
+    returnTime: time,
+  };
 }
 
 /** Dollars from a tipboard price such as "$15" or "$15.00". */
@@ -47,9 +136,11 @@ export function priceDollars(displayPrice?: string): number | undefined {
  */
 export function scanIll(
   experiences: Experience[],
-  targets: WatchTarget[]
+  targets: WatchTarget[],
+  held: HeldSingleLL[] = []
 ): { alert: IllUpdate[]; quiet: IllUpdate[] } {
   const byId = new Map(experiences.map(exp => [exp.id, exp]));
+  const heldById = new Map(held.map(item => [item.experienceId, item]));
   const alert: IllUpdate[] = [];
   const quiet: IllUpdate[] = [];
 
@@ -58,6 +149,12 @@ export function scanIll(
     const experience = byId.get(target.experienceId);
     const name = experience?.name ?? target.name ?? target.experienceId;
     const id = target.experienceId;
+    const booking = heldById.get(id);
+    if (booking) {
+      const update = bookedIllUpdate(experience, target, booking, name);
+      (update.key ? alert : quiet).push(update);
+      continue;
+    }
     if (!experience?.individual) {
       quiet.push({
         experienceId: id,

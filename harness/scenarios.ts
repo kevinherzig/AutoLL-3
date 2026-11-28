@@ -1,5 +1,5 @@
 import { Booking } from '@/api/itinerary';
-import { ILL_ALERT } from '@/autopilot/ill';
+import { ILL_ALERT, betterIllMessage } from '@/autopilot/ill';
 import { RideCheck } from '@/autopilot/rideStatus';
 import { DEFAULT_SETTINGS, saveSettings } from '@/autopilot/storage';
 import { PollerStatus } from '@/autopilot/usePoller';
@@ -17,10 +17,12 @@ import {
   hs,
   inMinutes,
   llmp,
+  llsp,
   mickey,
   minnie,
   mk,
   parkPass,
+  seedPlans,
   sortPlans,
   wdw,
 } from './fakes/world';
@@ -156,6 +158,38 @@ function illFirstPlan(): WatchTarget[] {
     target(IDS.mineTrain, { ill: true, rank: 99 }),
     target(IDS.tron, { ill: true, rank: 8 }),
   ];
+}
+
+function bookedSinglePlans(): Booking[] {
+  return sortPlans([...seedPlans(), llsp(IDS.mineTrain, inMinutes(100))]);
+}
+
+function betterTimeMessage(): string {
+  return betterIllMessage(nameOf(IDS.mineTrain), inMinutes(40), inMinutes(100));
+}
+
+function betterTimeAutopilot(): Partial<AutopilotState> {
+  const plan = [
+    target(IDS.spaceMountain, { autoBook: true, rank: 1 }),
+    target(IDS.mineTrain, { ill: true, rank: 9 }),
+  ];
+  return {
+    ...running,
+    targets: plan,
+    targetsHere: plan,
+    isWatched: id => plan.some(item => item.experienceId === id),
+    status: { ...idle, mode: 'approach', polls: 3 },
+    rideChecks: {
+      [IDS.mineTrain]: {
+        experienceId: IDS.mineTrain,
+        name: nameOf(IDS.mineTrain),
+        at: inMinutes(-1),
+        message: betterTimeMessage(),
+        level: 'info',
+        checks: 2,
+      },
+    },
+  };
 }
 
 function illFirstAutopilot(): Partial<AutopilotState> {
@@ -321,6 +355,46 @@ export const SCENARIOS: Scenario[] = [
     script: { ...DEFAULT_SCRIPT, ill: true },
     seed: seedCommon,
     autopilot: illFirstAutopilot(),
+  },
+  {
+    id: 'ill-better-setup',
+    title: 'Booked Single LL, watch for earlier',
+    blurb:
+      'Seven Dwarfs is already booked. Configure offers a window and a minimum improvement. Nothing here changes the reservation.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    plans: bookedSinglePlans,
+    seed: () => {
+      seedCommon();
+      saveWatchList([
+        target(IDS.mineTrain, {
+          ill: true,
+          rank: 9,
+          before: inMinutes(80),
+        }),
+      ]);
+    },
+    screen: 'configure',
+  },
+  {
+    id: 'ill-better',
+    title: 'Better Single LL time',
+    blurb:
+      'The tipboard has a return an hour earlier than the Single LL already held. Today shows it first and says to change it in the Disney app.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    plans: bookedSinglePlans,
+    seed: seedCommon,
+    autopilot: betterTimeAutopilot(),
+  },
+  {
+    id: 'ill-better-pocket',
+    title: 'Better Single LL time on the pocket screen',
+    blurb:
+      'The booked Single LL stays at the top of the lock screen, marked as watching for a better return.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    plans: bookedSinglePlans,
+    seed: seedCommon,
+    pocket: true,
+    autopilot: betterTimeAutopilot(),
   },
   {
     id: 'ill-pocket',

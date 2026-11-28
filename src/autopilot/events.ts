@@ -126,6 +126,9 @@ function actionEvent(entry: BookingLogEntry): AutopilotEvent {
       return { at, level: 'warn', text: `Failed on ${name}${why}` };
     }
     case 'ill': {
+      if (detail?.startsWith('Better Single LL')) {
+        return { at, level: 'info', text: detail };
+      }
       const price = detail ? ` (${detail})` : '';
       const when = returnTime ? ` at ${fmt(returnTime)}` : '';
       return {

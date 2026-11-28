@@ -1,7 +1,13 @@
 import { Experience } from '@/api/ll';
 import { ParkTime } from '@/datetime';
 
-import { ILL_ALERT, priceDollars, scanIll } from './ill';
+import {
+  BOOKED_ILL,
+  ILL_ALERT,
+  betterIllMessage,
+  priceDollars,
+  scanIll,
+} from './ill';
 import { WatchTarget, parseWatchList, storedWatchList } from './watchlist';
 
 const ride = '80010114';
@@ -121,6 +127,62 @@ describe('scanIll()', () => {
     );
     expect(alert).toEqual([]);
     expect(quiet).toEqual([]);
+  });
+
+  it('alerts when a held Single LL has a return at least 30 minutes earlier', () => {
+    const held = new ParkTime(14);
+    const next = new ParkTime(13, 20);
+    const { alert, quiet } = scanIll(
+      [
+        experience({
+          available: true,
+          displayPrice: '$15',
+          nextAvailableTime: next,
+        }),
+      ],
+      [watch()],
+      [
+        {
+          experienceId: ride,
+          name: 'Seven Dwarfs Mine Train',
+          returnTime: held,
+        },
+      ]
+    );
+    expect(quiet).toEqual([]);
+    expect(alert[0]?.message).toBe(
+      betterIllMessage('Seven Dwarfs Mine Train', next, held)
+    );
+    expect(alert[0]?.key).toBe(`better|${ride}|13:20:00`);
+    expect(alert[0]?.message.includes(ILL_ALERT)).toBe(false);
+  });
+
+  it('stays quiet when the earlier time is under 30 minutes or outside the window', () => {
+    const held = {
+      experienceId: ride,
+      name: 'Seven Dwarfs Mine Train',
+      returnTime: new ParkTime(14),
+    };
+    const close = experience({
+      available: true,
+      displayPrice: '$15',
+      nextAvailableTime: new ParkTime(13, 40),
+    });
+    expect(scanIll([close], [watch()], [held]).alert).toEqual([]);
+    expect(scanIll([close], [watch()], [held]).quiet[0]?.message).toBe(
+      BOOKED_ILL
+    );
+    const early = experience({
+      available: true,
+      displayPrice: '$15',
+      nextAvailableTime: new ParkTime(13, 20),
+    });
+    expect(
+      scanIll([early], [watch({ before: new ParkTime(13) })], [held]).alert
+    ).toEqual([]);
+    expect(
+      scanIll([close], [watch({ minImprovementMinutes: 15 })], [held]).alert
+    ).toHaveLength(1);
   });
 
   it('changes the dedup key when the return time changes', () => {
