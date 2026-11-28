@@ -1,4 +1,5 @@
 import { Booking } from '@/api/itinerary';
+import { RideCheck } from '@/autopilot/rideStatus';
 import { DEFAULT_SETTINGS, saveSettings } from '@/autopilot/storage';
 import { PollerStatus } from '@/autopilot/usePoller';
 import { WatchTarget, saveWatchList } from '@/autopilot/watchlist';
@@ -175,6 +176,43 @@ export const SCENARIOS: Scenario[] = [
     seed: () => {
       seedCommon();
       saveWatchList(dayPlan());
+    },
+  },
+  {
+    id: 'per-ride',
+    title: 'One status line per ride',
+    blurb:
+      'Autopilot is checking. Each watched ride has its own latest outcome; the cadence and local timing stay once, above the list. Jungle Cruise has not been checked yet.',
+    script: DEFAULT_SCRIPT,
+    seed: seedCommon,
+    autopilot: {
+      ...running,
+      status: {
+        ...bursting,
+        mode: 'approach',
+        polls: 3,
+        refillWindow: { start: inMinutes(-30), end: inMinutes(90) },
+        target: undefined,
+        secondsToTarget: undefined,
+      },
+      rideChecks: {
+        [IDS.spaceMountain]: {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          at: inMinutes(-1),
+          message: 'Skipped: the time was not enough better to move for',
+          level: 'info',
+          checks: 3,
+        },
+        [IDS.hauntedMansion]: {
+          experienceId: IDS.hauntedMansion,
+          name: nameOf(IDS.hauntedMansion),
+          at: inMinutes(-2),
+          message: 'Moved to a return 40 min sooner',
+          level: 'info',
+          checks: 3,
+        },
+      } satisfies Record<string, RideCheck>,
     },
   },
   {

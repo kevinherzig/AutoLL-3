@@ -11,6 +11,7 @@ import { describeMode } from '@/autopilot/describe';
 import { latestActivity } from '@/autopilot/events';
 import { loadPendingSearch } from '@/autopilot/nextll';
 import { PlanReview, checkPlan, planReview } from '@/autopilot/plancheck';
+import { rideRows } from '@/autopilot/rideStatus';
 import useQuarantine from '@/autopilot/useQuarantine';
 import {
   screenAwakeStatus,
@@ -24,6 +25,7 @@ import AutopilotStatus from '@/components/ll/AutopilotStatus';
 import ContextStrip from '@/components/ll/ContextStrip';
 import LatestEvent from '@/components/ll/LatestEvent';
 import PushbackWarning from '@/components/ll/PushbackWarning';
+import RideStatusList from '@/components/ll/RideStatusList';
 import TargetWindow from '@/components/ll/TargetWindow';
 import AutopilotContext from '@/contexts/AutopilotContext';
 import BookingDateContext from '@/contexts/BookingDateContext';
@@ -78,6 +80,7 @@ export default function Today({ ref }: HomeTabProps) {
     requestNotifications,
     lastHit,
     lastSkip,
+    rideChecks,
     bookingLog,
     dryRun,
     requireWholeParty,
@@ -137,6 +140,14 @@ export default function Today({ ref }: HomeTabProps) {
   const plan = [...targetsHere].sort(
     (a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)
   );
+  const rides = rideRows({
+    targets: plan,
+    checks: rideChecks,
+    bookingLog,
+    lastSkip,
+    held,
+    nameOf,
+  });
   const soundStatus = useSyncExternalStore(
     subscribeAudioStatus,
     audioStatus,
@@ -296,7 +307,11 @@ export default function Today({ ref }: HomeTabProps) {
             </Button>
           </div>
         )}
-        <LatestEvent event={activity} />
+        {enabled && rides.length > 0 ? (
+          <RideStatusList rows={rides} />
+        ) : (
+          <LatestEvent event={activity} />
+        )}
         <AutopilotStatus status={status} onRestart={restart} />
       </div>
 

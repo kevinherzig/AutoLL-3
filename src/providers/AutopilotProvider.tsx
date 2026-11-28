@@ -48,6 +48,7 @@ import {
   slotOccupancy,
 } from '@/autopilot/autoswap';
 import { addLogEntry, describeFailure } from '@/autopilot/bookinglog';
+import { skipText } from '@/autopilot/events';
 import {
   activeScheduledDropTimes,
   learnedDropTimes,
@@ -119,6 +120,7 @@ import {
   subscribePushback,
   throttleWaitMs,
 } from '@/autopilot/pushback';
+import { RideCheck, messageForLog } from '@/autopilot/rideStatus';
 import { markRunning } from '@/autopilot/running';
 import { syncedParkTime, syncedParkTimeAt } from '@/autopilot/schedule';
 import {
@@ -317,6 +319,9 @@ export default function AutopilotProvider({
   const [lastSkip, setLastSkip] = useState<Skip | undefined>(
     () => loadSkipTally(watchListKey).last
   );
+  const [rideChecks, setRideChecks] = useState<Record<string, RideCheck>>({});
+  /** Experience ids already given an outcome during the tick now running. */
+  const notedThisTick = useRef(new Set<string>());
   useEffect(() => {
     saveSkipTally(watchListKey, {
       counts: skipCounts,
@@ -564,6 +569,7 @@ export default function AutopilotProvider({
       setBookingLog(loadBookingLog());
       setSkipCounts({});
       setLastSkip(undefined);
+      setRideChecks({});
       disable();
     };
     const timer = setInterval(follow, PARK_DAY_CHECK_MS);
@@ -643,12 +649,46 @@ export default function AutopilotProvider({
    *
    * Re-entrant for the holder, so a search renews rather than fighting itself.
    */
-  const bumpSkip = useCallback((reason: string, name?: string) => {
-    setSkipCounts(prev => ({ ...prev, [reason]: (prev[reason] ?? 0) + 1 }));
-    // The newest skip is kept singly, by name. The counts say why nothing was
-    // booked over a morning; this says what just happened.
-    if (name) setLastSkip({ name, reason, at: syncedParkTime() });
-  }, []);
+  const noteRide = useCallback(
+    (
+      experienceId: string,
+      name: string,
+      message: string,
+      level: RideCheck['level']
+    ) => {
+      notedThisTick.current.add(experienceId);
+      const at = syncedParkTime();
+      setRideChecks(prev => {
+        const prior = prev[experienceId];
+        return {
+          ...prev,
+          [experienceId]: {
+            experienceId,
+            name,
+            at,
+            message,
+            level,
+            checks: (prior?.checks ?? 0) + 1,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const bumpSkip = useCallback(
+    (reason: string, name?: string, experienceId?: string) => {
+      setSkipCounts(prev => ({ ...prev, [reason]: (prev[reason] ?? 0) + 1 }));
+      // The newest skip is kept singly, by name. The counts say why nothing was
+      // booked over a morning; this says what just happened. The per-ride
+      // record is what lets Today show every target, not only this one.
+      if (name) setLastSkip({ name, reason, at: syncedParkTime() });
+      if (name && experienceId) {
+        noteRide(experienceId, name, `Skipped: ${skipText(reason)}`, 'info');
+      }
+    },
+    [noteRide]
+  );
 
   const clock = useCallback(
     () => ({ ms: syncedNow(), time: syncedParkTime() }),
@@ -688,7 +728,8 @@ export default function AutopilotProvider({
   const logOutcome = useCallback(
     (
       name: string,
-      outcome: AutoBookOutcome | ModifyOutcome | SwapOutcome | DryRunOutcome
+      outcome: AutoBookOutcome | ModifyOutcome | SwapOutcome | DryRunOutcome,
+      experienceId?: string
     ) => {
       const entry: BookingLogEntry = {
         name,
@@ -737,8 +778,12 @@ export default function AutopilotProvider({
       };
       setBookingLog(prev => addLogEntry(prev, entry));
       setSessionLog(prev => addLogEntry(prev, entry));
+      if (experienceId) {
+        const described = messageForLog(entry);
+        noteRide(experienceId, name, described.message, described.level);
+      }
     },
-    []
+    [noteRide]
   );
 
   const onTick = useCallback(
@@ -747,6 +792,7 @@ export default function AutopilotProvider({
       // late action therefore gets less time, not a fresh window that can run
       // beyond the tick which authorised it.
       const tickStartedAt = Date.now();
+      notedThisTick.current.clear();
       const partyScope = savedPartyScope();
       const partyIds = loadSavedPartyIds();
       // A refusal since this run started, from any routine, ends it. The
@@ -1349,6 +1395,7 @@ export default function AutopilotProvider({
       // constrains what the next can be, so when two attractions drop in the
       // same tick the order is the decision, not an implementation detail.
       const passkeyActive = activeTargets.some(target => target.passkey);
+      let rideScanComplete = true;
       for (const hit of orderByPriority(
         hits,
         forToday && passkeyActive && !redeemedToday
@@ -1410,7 +1457,7 @@ export default function AutopilotProvider({
         // More than one reservation for it, and the saved party does not say
         // which is to move. Not a booking either: one is already held.
         if (heldForParty === 'several') {
-          bumpSkip('several-held', experience.name);
+          bumpSkip('several-held', experience.name, experience.id);
           continue;
         }
         const existing = heldForParty;
@@ -1430,7 +1477,7 @@ export default function AutopilotProvider({
           !wantsSwap &&
           cannotBook(partyFullness)
         ) {
-          bumpSkip('slots-full', experience.name);
+          bumpSkip('slots-full', experience.name, experience.id);
           continue;
         }
         // On this tick's date, not whatever date a newer overlapping tick has
@@ -1507,7 +1554,7 @@ export default function AutopilotProvider({
         const blockedBy =
           partyIds.length || existing ? attemptBlocker() : undefined;
         if (blockedBy) {
-          bumpSkip(blockedBy, experience.name);
+          bumpSkip(blockedBy, experience.name, experience.id);
           continue;
         }
         if (kind === 'modify' && !wantsModify) continue;
@@ -1518,7 +1565,7 @@ export default function AutopilotProvider({
         // a notification. Modifying re-checks the window itself, against the
         // real target rather than the one book-then-move strips.
         if (kind !== 'modify' && !hit.inWindow) {
-          bumpSkip('outside-window', experience.name);
+          bumpSkip('outside-window', experience.name, experience.id);
           continue;
         }
 
@@ -1531,7 +1578,7 @@ export default function AutopilotProvider({
           kind !== 'swap' &&
           clashes(hit.returnTime, undefined, existing)
         ) {
-          bumpSkip('overlaps-plans', experience.name);
+          bumpSkip('overlaps-plans', experience.name, experience.id);
           continue;
         }
 
@@ -1539,7 +1586,10 @@ export default function AutopilotProvider({
         // other guard has passed. Without this the tick already running would
         // carry on and book after the user had stopped it, which is the one
         // thing a stop button cannot do.
-        if (stale()) break;
+        if (stale()) {
+          rideScanComplete = false;
+          break;
+        }
 
         let outcome: AutoBookOutcome | ModifyOutcome | SwapOutcome | undefined;
         // Which call the failure below came from, so a refused eligibility
@@ -1571,7 +1621,7 @@ export default function AutopilotProvider({
             ).map(g => g.id);
             const fullness = groupFullness(group);
             if (!wantsSwap && cannotBook(fullness)) {
-              bumpSkip('slots-full', experience.name);
+              bumpSkip('slots-full', experience.name, experience.id);
               continue;
             }
             const decided: ActionKind =
@@ -1582,7 +1632,7 @@ export default function AutopilotProvider({
               kind = decided;
               const blocked = attemptBlocker();
               if (blocked) {
-                bumpSkip(blocked, experience.name);
+                bumpSkip(blocked, experience.name, experience.id);
                 continue;
               }
             }
@@ -1592,7 +1642,7 @@ export default function AutopilotProvider({
               (provisionalKind === 'swap' || !partyIds.length) &&
               clashes(hit.returnTime, undefined)
             ) {
-              bumpSkip('overlaps-plans', experience.name);
+              bumpSkip('overlaps-plans', experience.name, experience.id);
               continue;
             }
           }
@@ -1620,7 +1670,10 @@ export default function AutopilotProvider({
           // above is only as fresh as the moment it ran. Stopping autopilot,
           // or changing the day, while that request is outstanding used to
           // land in the offer and booking calls regardless.
-          if (stale()) break;
+          if (stale()) {
+            rideScanComplete = false;
+            break;
+          }
           // And the plan itself, re-read rather than remembered. Checking only
           // that the target still exists and is unpaused was too weak: turning
           // Auto-book off, or narrowing the return-time window, leaves it
@@ -1633,7 +1686,7 @@ export default function AutopilotProvider({
             settingsRef.current.requireWholeParty &&
             !wholePartyEligible(guests, partyIds)
           ) {
-            bumpSkip('partial-party', experience.name);
+            bumpSkip('partial-party', experience.name, experience.id);
             continue;
           }
 
@@ -1663,7 +1716,7 @@ export default function AutopilotProvider({
             forToday &&
             shouldHoldTierSlot(hit, armed, nowTime, redeemedToday)
           ) {
-            bumpSkip('tier-hold', experience.name);
+            bumpSkip('tier-hold', experience.name, experience.id);
             continue;
           }
 
@@ -1698,7 +1751,7 @@ export default function AutopilotProvider({
                   : shouldAttempt(hit.target, ledgerRef.current)
             );
             if (!pre.ok) {
-              bumpSkip(pre.reason, experience.name);
+              bumpSkip(pre.reason, experience.name, experience.id);
               continue;
             }
             // Rehearsal: marks only so this logs once, and stays out of the
@@ -1706,11 +1759,15 @@ export default function AutopilotProvider({
             onBookingDate(() =>
               ledgerRef.current.markAttempted(experience.id, kind, true)
             );
-            logOutcome(experience.name, {
-              status: 'dry-run',
-              kind,
-              returnTime: hit.returnTime,
-            });
+            logOutcome(
+              experience.name,
+              {
+                status: 'dry-run',
+                kind,
+                returnTime: hit.returnTime,
+              },
+              experience.id
+            );
             continue;
           }
 
@@ -1846,7 +1903,7 @@ export default function AutopilotProvider({
             operation.settle();
             if (got) await releaseLease(actionLeaseKeys, owner);
             await operation.waitForAbandonment();
-            bumpSkip(leaseBlockReason(), experience.name);
+            bumpSkip(leaseBlockReason(), experience.name, experience.id);
             continue;
           }
           acting = {
@@ -1868,7 +1925,7 @@ export default function AutopilotProvider({
           onBookingDate(() => ledgerRef.current.adoptAttempted(loadLocks()));
           const leaseBlockedBy = attemptBlocker();
           if (leaseBlockedBy) {
-            bumpSkip(leaseBlockedBy, experience.name);
+            bumpSkip(leaseBlockedBy, experience.name, experience.id);
             continue;
           }
 
@@ -1918,7 +1975,7 @@ export default function AutopilotProvider({
             // Somebody else is changing one of these right now -- a foreground
             // search, or another tab. Skipping costs one tick; acting would
             // cost an entitlement.
-            bumpSkip(leaseBlockReason(), experience.name);
+            bumpSkip(leaseBlockReason(), experience.name, experience.id);
             continue;
           }
           if (kind === 'swap') {
@@ -2129,8 +2186,8 @@ export default function AutopilotProvider({
         // Skips are the common case mid-drop and would swamp the log, so they
         // are tallied instead.
         if (outcome.status === 'skipped') {
-          bumpSkip(outcome.reason, experience.name);
-        } else logOutcome(experience.name, outcome);
+          bumpSkip(outcome.reason, experience.name, experience.id);
+        } else logOutcome(experience.name, outcome, experience.id);
         // Something landed, so a search's session counts from here.
         if (
           outcome.status === 'booked' ||
@@ -2141,7 +2198,10 @@ export default function AutopilotProvider({
         }
         // Disney pushed back: no more attractions this check. Everything this
         // one held has been let go above.
-        if (pushback) break;
+        if (pushback) {
+          rideScanComplete = false;
+          break;
+        }
 
         // After every attempt, not only a successful one: a booking request
         // that errored is still held in doubt until plans settle it. Harmless
@@ -2294,6 +2354,32 @@ export default function AutopilotProvider({
         }
       }
 
+      // Rides this check looked at and then passed over still get a line, so
+      // Today is not stuck on whichever attraction happened to be last.
+      if (rideScanComplete) {
+        for (const target of activeTargets) {
+          if (notedThisTick.current.has(target.experienceId)) continue;
+          const listed = expsById.get(target.experienceId);
+          const name = listed?.name ?? target.name ?? target.experienceId;
+          if (target.paused) {
+            noteRide(target.experienceId, name, 'Paused', 'info');
+          } else if (!listed) {
+            noteRide(target.experienceId, name, "Not on today's list", 'warn');
+          } else if (
+            !hits.some(hit => hit.experience.id === target.experienceId)
+          ) {
+            noteRide(target.experienceId, name, 'No availability', 'info');
+          } else {
+            noteRide(
+              target.experienceId,
+              name,
+              'Nothing to do this check',
+              'info'
+            );
+          }
+        }
+      }
+
       if (pushback) pushedBack(pushback);
 
       // This check's own booking or move may have met the goal, and plans
@@ -2410,6 +2496,7 @@ export default function AutopilotProvider({
       clock,
       logOutcome,
       bumpSkip,
+      noteRide,
       repeatMoves,
       handStarted,
       park,
@@ -2539,6 +2626,7 @@ export default function AutopilotProvider({
         setSessionLog([]);
         setSkipCounts({});
         setLastSkip(undefined);
+        setRideChecks({});
         // Refusals from here on stop this run; those before it do not. So a
         // run started after a refusal goes on until the next one.
         refusalsAtStartRef.current = refusalCount();
@@ -2790,6 +2878,7 @@ export default function AutopilotProvider({
           setSettings(prev => ({ ...prev, avoidOverlaps: on })),
         skipCounts,
         lastSkip,
+        rideChecks,
         dropSummaries,
       }}
     >

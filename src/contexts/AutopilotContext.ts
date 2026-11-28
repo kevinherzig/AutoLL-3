@@ -3,6 +3,7 @@ import { createContext } from 'react';
 import { AlertPermission } from '@/autopilot/alert';
 import { BookingLogStatus } from '@/autopilot/bookingStatus';
 import { DropSummary } from '@/autopilot/observe';
+import type { RideCheck } from '@/autopilot/rideStatus';
 import { PollerStatus } from '@/autopilot/usePoller';
 import { WatchTarget } from '@/autopilot/watchlist';
 import { ParkTime } from '@/datetime';
@@ -150,6 +151,11 @@ export interface AutopilotState {
    * log.
    */
   lastSkip?: Skip;
+  /**
+   * Latest outcome of each watched ride since this run started, keyed by
+   * experience id. Absent until the provider has considered that ride.
+   */
+  rideChecks?: Record<string, RideCheck>;
   /**
    * What the poller has learned about when drops really happen, per
    * attraction, checked against the hardcoded schedule. Accumulates across
