@@ -7,6 +7,7 @@ import {
   BURST_INTERVAL_MS,
   BURST_LEAD_S,
   IDLE_INTERVAL_MS,
+  ILL_INTERVAL_MS,
   MIN_INTERVAL_MS,
   RAPID_INTERVAL_MS,
   RAPID_MIN_INTERVAL_MS,
@@ -350,5 +351,26 @@ describe('cadence() with saved intervals', () => {
     });
     expect(approach.rule).toBe('approach');
     expect(approach.intervalMs).toBe(4000);
+  });
+
+  it('shortens an idle wait while a Single LL is watched, and not a faster one', () => {
+    const idle = cadence({ now: at(9), ill: true });
+    expect(idle.rule).toBe('ill');
+    expect(idle.mode).toBe('idle');
+    expect(idle.intervalMs).toBe(ILL_INTERVAL_MS);
+    const burst = cadence({
+      now: at(10),
+      dropTimes: [at(10)],
+      ill: true,
+    });
+    expect(burst.rule).toBe('burst');
+    expect(burst.intervalMs).toBe(BURST_INTERVAL_MS);
+    const saved = cadence({
+      now: at(9),
+      ill: true,
+      intervals: { illMs: 20_000 },
+    });
+    expect(saved.intervalMs).toBe(20_000);
+    expect(saved.rule).toBe('ill');
   });
 });

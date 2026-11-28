@@ -97,6 +97,13 @@ describe('booking log persistence', () => {
         returnTime: at(11),
         reason: 'rehearsed, nothing committed',
       },
+      ill: {
+        name: 'I',
+        at: at(9, 52),
+        status: 'ill',
+        detail: '$15',
+        returnTime: at(11, 20),
+      },
     };
     const entries = [...BOOKING_LOG_STATUSES]
       .reverse()

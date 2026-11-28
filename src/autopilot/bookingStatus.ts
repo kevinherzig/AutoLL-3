@@ -7,6 +7,7 @@ export const BOOKING_LOG_STATUSES = [
   'unknown',
   'skipped',
   'dry-run',
+  'ill',
 ] as const;
 
 export type BookingLogStatus = (typeof BOOKING_LOG_STATUSES)[number];

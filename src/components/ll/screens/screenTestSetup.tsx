@@ -98,6 +98,9 @@ export function renderScreen(
     setMaxActionsPerDay: jest.fn(),
     setTargetWindow: jest.fn(),
     setTargetRank: jest.fn(),
+    watchIll: jest.fn(),
+    stopIll: jest.fn(),
+    setIllMaxPrice: jest.fn(),
     togglePasskey: jest.fn(),
     requestNotifications: jest.fn(),
   };

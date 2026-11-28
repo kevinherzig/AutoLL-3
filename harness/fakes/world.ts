@@ -22,6 +22,8 @@ export const IDS = {
   jungleCruise: '80010153',
   tron: '411504498',
   slinkyDog: '18904138',
+  /** Seven Dwarfs Mine Train, a ride that sells a Single Lightning Lane. */
+  mineTrain: '16767284',
   /** Not in the data file: what a re-themed ride looks like on the tipboard. */
   unknown: '999999999',
 } as const;
@@ -65,6 +67,11 @@ export interface Script {
   restockAfterPolls?: number;
   /** List an id the data file does not know. */
   unknownId?: boolean;
+  /**
+   * Put a Single Lightning Lane on Seven Dwarfs Mine Train and TRON.
+   * The other scenarios leave this off, so their tipboard stays Multi Pass.
+   */
+  ill?: boolean;
 }
 
 export const DEFAULT_SCRIPT: Script = {
@@ -112,6 +119,8 @@ export class World {
   tipboard(park: Park): FlexExperience[] {
     return attractions(park).map((exp, i) => {
       const { available, time } = this.stateOf(exp.id, i);
+      const single =
+        this.script.ill && (exp.id === IDS.mineTrain || exp.id === IDS.tron);
       return {
         ...exp,
         park,
@@ -120,6 +129,17 @@ export class World {
           available && time
             ? { available: true, nextAvailableTime: time }
             : { available: false },
+        ...(single
+          ? {
+              individual: {
+                available: true,
+                displayPrice: exp.id === IDS.mineTrain ? '$12' : '$20',
+                nextAvailableTime: inMinutes(
+                  exp.id === IDS.mineTrain ? 40 : 90
+                ),
+              },
+            }
+          : {}),
       };
     });
   }

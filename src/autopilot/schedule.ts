@@ -69,6 +69,16 @@ export const APPROACH_INTERVAL_MS = 6000;
 export const REFILL_INTERVAL_MS = APPROACH_INTERVAL_MS;
 export const IDLE_INTERVAL_MS = 45_000;
 /**
+ * How often to re-read the tipboard while a Single Lightning Lane is watched
+ * and the drop cadence would otherwise wait longer.
+ *
+ * The tipboard is the one Autopilot already fetches. This does not add a
+ * request, and it never outruns a faster drop, approach, or burst pace.
+ */
+export const ILL_INTERVAL_MS = 30_000;
+/** Ordinary floor for that watch. Faster than this needs the polling override. */
+export const ILL_MIN_INTERVAL_MS = 5_000;
+/**
  * Tomorrow's inventory has no reliable minute-by-minute drop schedule, but
  * earlier-return releases are common during daytime. This remains deliberately
  * slower than a day-of drop burst and is used only while the user is actively
@@ -89,7 +99,8 @@ export type CadenceRule =
   | 'approach'
   | 'burst'
   | 'tomorrow'
-  | 'refill';
+  | 'refill'
+  | 'ill';
 
 /**
  * Optional replacements for the built-in intervals.
@@ -104,6 +115,7 @@ export interface CadenceIntervals {
   burstMs?: number;
   tomorrowMs?: number;
   refillMs?: number;
+  illMs?: number;
 }
 
 export interface CadenceInput {
@@ -133,6 +145,14 @@ export interface CadenceInput {
   tomorrow?: boolean;
   /** Saved paces. Omitted fields use the built-in intervals. */
   intervals?: CadenceIntervals;
+  /**
+   * A Single Lightning Lane is being watched.
+   *
+   * When the pace just chosen is slower than the ILL watch, use that watch
+   * instead. A faster drop cadence is left alone: the same tipboard response
+   * already carries the Individual Lightning Lane fields.
+   */
+  ill?: boolean;
   /**
    * Every moment a booking window opens, from `LLClient.nextBookTimes`.
    *
@@ -184,6 +204,10 @@ export function secondsUntil(now: ParkTime, target: ParkTime): number {
   return +target - +now;
 }
 
+function interval(override: number | undefined, fallback: number): number {
+  return override ?? fallback;
+}
+
 /**
  * Decide how fast to poll, given the current time and what is coming up.
  *
@@ -193,11 +217,15 @@ export function secondsUntil(now: ParkTime, target: ParkTime): number {
  * is simultaneously too fast when nothing is happening and no faster when a
  * drop is seconds away.
  */
-function interval(override: number | undefined, fallback: number): number {
-  return override ?? fallback;
+export function cadence(input: CadenceInput): Cadence {
+  const chosen = chooseCadence(input);
+  if (!input.ill) return chosen;
+  const illMs = interval(input.intervals?.illMs, ILL_INTERVAL_MS);
+  if (illMs >= chosen.intervalMs) return chosen;
+  return { ...chosen, rule: 'ill', intervalMs: illMs };
 }
 
-export function cadence({
+function chooseCadence({
   now,
   dropTimes = [],
   refillWindows = [],

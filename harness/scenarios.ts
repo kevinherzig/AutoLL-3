@@ -1,4 +1,5 @@
 import { Booking } from '@/api/itinerary';
+import { ILL_ALERT } from '@/autopilot/ill';
 import { RideCheck } from '@/autopilot/rideStatus';
 import { DEFAULT_SETTINGS, saveSettings } from '@/autopilot/storage';
 import { PollerStatus } from '@/autopilot/usePoller';
@@ -213,6 +214,59 @@ export const SCENARIOS: Scenario[] = [
           message: 'Moved to a return 40 min sooner',
           level: 'info',
           checks: 3,
+        },
+      } satisfies Record<string, RideCheck>,
+    },
+  },
+  {
+    id: 'ill-setup',
+    title: 'Single LL setup',
+    blurb:
+      'Configure with Seven Dwarfs Mine Train watched as a Single Lightning Lane, a return window and a max price, and TRON still available to add. Alert only.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: () => {
+      seedCommon();
+      saveWatchList([
+        target(IDS.mineTrain, {
+          ill: true,
+          maxPrice: 15,
+          after: inMinutes(-30),
+          before: inMinutes(180),
+        }),
+      ]);
+    },
+    screen: 'configure',
+  },
+  {
+    id: 'ill-alert',
+    title: 'Single LL alert',
+    blurb:
+      'Today while a Single Lightning Lane watch is available. The line says to buy it in the Disney app. Nothing is booked.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: seedCommon,
+    autopilot: {
+      ...running,
+      targets: [target(IDS.mineTrain, { ill: true, rank: 1 })],
+      targetsHere: [target(IDS.mineTrain, { ill: true, rank: 1 })],
+      isWatched: id => id === IDS.mineTrain,
+      bookingLog: [
+        {
+          name: nameOf(IDS.mineTrain),
+          at: inMinutes(-1),
+          status: 'ill',
+          detail: '$12',
+          returnTime: inMinutes(40),
+        },
+      ],
+      status: { ...idle, polls: 2 },
+      rideChecks: {
+        [IDS.mineTrain]: {
+          experienceId: IDS.mineTrain,
+          name: nameOf(IDS.mineTrain),
+          at: inMinutes(-1),
+          message: `${ILL_ALERT} · $12`,
+          level: 'info',
+          checks: 2,
         },
       } satisfies Record<string, RideCheck>,
     },

@@ -90,6 +90,14 @@ export interface WatchTarget {
    * Implies booking when a slot is free.
    */
   autoSwap?: boolean;
+  /**
+   * Watch this attraction's paid Single Lightning Lane and alert when one is
+   * for sale. Never books, holds, or checks out. A return-time window, when
+   * set, gates that alert.
+   */
+  ill?: boolean;
+  /** Alert only when the posted price is at or under this many dollars. */
+  maxPrice?: number;
 }
 
 export interface WatchHit {
@@ -236,6 +244,8 @@ interface StoredTarget {
   bookThenMove?: boolean;
   paused?: boolean;
   autoSwap?: boolean;
+  ill?: boolean;
+  maxPrice?: number;
 }
 
 /** `ParkTime.from` throws on garbage; treat an unparseable bound as absent. */
@@ -299,6 +309,12 @@ export function parseWatchList(stored: unknown): WatchTarget[] {
         ...(t.bookThenMove === true ? { bookThenMove: true } : {}),
         ...(t.paused === true ? { paused: true } : {}),
         ...(t.autoSwap === true ? { autoSwap: true } : {}),
+        ...(t.ill === true ? { ill: true } : {}),
+        ...(typeof t.maxPrice === 'number' &&
+        Number.isFinite(t.maxPrice) &&
+        t.maxPrice >= 0
+          ? { maxPrice: t.maxPrice }
+          : {}),
       },
     ];
   });
@@ -329,5 +345,11 @@ export function storedWatchList(targets: WatchTarget[]): StoredTarget[] {
     ...(t.bookThenMove ? { bookThenMove: true } : {}),
     ...(t.paused ? { paused: true } : {}),
     ...(t.autoSwap ? { autoSwap: true } : {}),
+    ...(t.ill ? { ill: true } : {}),
+    ...(typeof t.maxPrice === 'number' &&
+    Number.isFinite(t.maxPrice) &&
+    t.maxPrice >= 0
+      ? { maxPrice: t.maxPrice }
+      : {}),
   }));
 }

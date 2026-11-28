@@ -49,6 +49,7 @@ import {
 } from '@/autopilot/autoswap';
 import { addLogEntry, describeFailure } from '@/autopilot/bookinglog';
 import { skipText } from '@/autopilot/events';
+import { ILL_ALERT, scanIll } from '@/autopilot/ill';
 import {
   activeScheduledDropTimes,
   learnedDropTimes,
@@ -365,6 +366,8 @@ export default function AutopilotProvider({
   const retryAtRef = useRef(new Map<string, number>());
 
   const alertedRef = useRef<ReadonlySet<string>>(new Set());
+  /** Single LL offers already alerted this run, keyed by ride, time, and price. */
+  const illSeenRef = useRef<Set<string>>(new Set());
   const tickCountRef = useRef(0);
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
@@ -570,6 +573,7 @@ export default function AutopilotProvider({
       setSkipCounts({});
       setLastSkip(undefined);
       setRideChecks({});
+      illSeenRef.current = new Set();
       disable();
     };
     const timer = setInterval(follow, PARK_DAY_CHECK_MS);
@@ -2354,6 +2358,39 @@ export default function AutopilotProvider({
         }
       }
 
+      // Single Lightning Lane watches share this tipboard response. Nothing
+      // here offers, holds, or buys one. A ride the booking loop already
+      // described keeps that line; the alert still fires once per offer.
+      if (!stale()) {
+        const ill = scanIll(experiences, activeTargets);
+        const seen = illSeenRef.current;
+        const nextSeen = new Set<string>();
+        for (const row of [...ill.quiet, ...ill.alert]) {
+          if (notedThisTick.current.has(row.experienceId)) continue;
+          noteRide(row.experienceId, row.name, row.message, row.level);
+        }
+        for (const row of ill.alert) {
+          if (!row.key) continue;
+          nextSeen.add(row.key);
+          if (seen.has(row.key)) continue;
+          fireAlert({
+            title: `${row.name}: Single LL`,
+            body: ILL_ALERT,
+            tag: `${NOTIFICATION_TAG_NAMESPACE}ill-${date}-${row.experienceId}`,
+          });
+          const entry = {
+            name: row.name,
+            at: syncedParkTime(),
+            status: 'ill' as const,
+            ...(row.returnTime ? { returnTime: row.returnTime } : {}),
+            ...(row.price ? { detail: row.price } : {}),
+          };
+          setBookingLog(prev => addLogEntry(prev, entry));
+          setSessionLog(prev => addLogEntry(prev, entry));
+        }
+        illSeenRef.current = nextSeen;
+      }
+
       // Rides this check looked at and then passed over still get a line, so
       // Today is not stuck on whichever attraction happened to be last.
       if (rideScanComplete) {
@@ -2551,6 +2588,9 @@ export default function AutopilotProvider({
     nextBookTimes: watchingToday ? ll.nextBookTimes : undefined,
     tomorrow: watchingTomorrow,
     rapid,
+    ill: targets.some(
+      target => !!target.ill && targetApplies(target, park.id, bookingDate)
+    ),
     stopEpoch: refusals,
     runEpoch,
   });
@@ -2607,6 +2647,7 @@ export default function AutopilotProvider({
         // Forget past alerts so turning it back on re-alerts anything already
         // available, rather than staying silent about it.
         alertedRef.current = new Set();
+        illSeenRef.current = new Set();
         tickCountRef.current = 0;
         // Fresh locks and a clear cache per run, so a stale eligibility result
         // from an earlier session cannot drive a booking. The day's spend is
@@ -2812,6 +2853,92 @@ export default function AutopilotProvider({
     [park.id, bookingDate]
   );
 
+  const watchIll = useCallback(
+    (experienceId: string, name?: string) => {
+      setTargets(prev => {
+        const existing = prev.find(
+          target =>
+            target.experienceId === experienceId &&
+            targetApplies(target, park.id, bookingDate)
+        );
+        if (existing) {
+          return prev.map(target =>
+            target === existing
+              ? { ...target, ill: true, name: target.name ?? name }
+              : target
+          );
+        }
+        return [
+          ...prev,
+          {
+            experienceId,
+            name:
+              name ?? experiences.find(exp => exp.id === experienceId)?.name,
+            parkId: park.id,
+            date: bookingDate,
+            ill: true,
+          },
+        ];
+      });
+    },
+    [park.id, bookingDate, experiences]
+  );
+
+  const stopIll = useCallback(
+    (experienceId: string) => {
+      setTargets(prev =>
+        prev.flatMap(target => {
+          if (
+            target.experienceId !== experienceId ||
+            !targetApplies(target, park.id, bookingDate) ||
+            !target.ill
+          ) {
+            return [target];
+          }
+          const next = { ...target };
+          delete next.ill;
+          delete next.maxPrice;
+          if (
+            next.autoBook ||
+            next.autoModify ||
+            next.bookThenMove ||
+            next.autoSwap ||
+            next.passkey
+          ) {
+            return [next];
+          }
+          return [];
+        })
+      );
+    },
+    [park.id, bookingDate]
+  );
+
+  const setIllMaxPrice = useCallback(
+    (experienceId: string, dollars?: number) => {
+      setTargets(prev =>
+        prev.map(target => {
+          if (
+            target.experienceId !== experienceId ||
+            !targetApplies(target, park.id, bookingDate)
+          ) {
+            return target;
+          }
+          const next = { ...target };
+          if (
+            typeof dollars === 'number' &&
+            Number.isFinite(dollars) &&
+            dollars >= 0
+          ) {
+            next.maxPrice = dollars;
+          } else delete next.maxPrice;
+          return next;
+        })
+      );
+    },
+    [park.id, bookingDate]
+  );
+
   const toggleAutoModify = useCallback(
     (experienceId: string) => {
       setTargets(prev =>
@@ -2860,6 +2987,9 @@ export default function AutopilotProvider({
         toggleAutoSwap: id => toggleFlag(id, 'autoSwap'),
         setTargetWindow,
         setTargetRank,
+        watchIll,
+        stopIll,
+        setIllMaxPrice,
         togglePasskey,
         passkeyStatus,
         notifications,

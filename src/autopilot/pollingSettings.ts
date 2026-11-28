@@ -7,6 +7,8 @@ import {
   type CadenceIntervals,
   type CadenceRule,
   IDLE_INTERVAL_MS,
+  ILL_INTERVAL_MS,
+  ILL_MIN_INTERVAL_MS,
   MIN_INTERVAL_MS,
   RAPID_INTERVAL_MS,
   RAPID_MIN_INTERVAL_MS,
@@ -46,6 +48,7 @@ export const POLLING_RULES = [
   'burst',
   'tomorrow',
   'refill',
+  'ill',
 ] as const;
 
 export type PollingRule = (typeof POLLING_RULES)[number];
@@ -147,6 +150,18 @@ export const POLLING_SPECS: readonly PollingSpec[] = [
       'Autopilot while a watched attraction is inside a refill window and no drop is closer. The built-in pace is 6 seconds, the same as approach, and this can be set on its own.',
     defaultMs: REFILL_INTERVAL_MS,
     floorMs: MIN_INTERVAL_MS,
+    absoluteMinMs: ABSOLUTE_MIN_INTERVAL_MS,
+    maxMs: MAX_INTERVAL_MS,
+    defaultJitterPercent: DEFAULT_JITTER_PERCENT,
+    maxJitterPercent: MAX_JITTER_PERCENT,
+  },
+  {
+    rule: 'ill',
+    title: 'ILL watch',
+    detail:
+      'How long Autopilot waits between tipboard checks while a Single Lightning Lane is being watched and the drop cadence would wait longer. The built-in pace is 30 seconds. A faster drop, approach, or burst pace is left alone. Nothing here buys an Individual Lightning Lane.',
+    defaultMs: ILL_INTERVAL_MS,
+    floorMs: ILL_MIN_INTERVAL_MS,
     absoluteMinMs: ABSOLUTE_MIN_INTERVAL_MS,
     maxMs: MAX_INTERVAL_MS,
     defaultJitterPercent: DEFAULT_JITTER_PERCENT,
@@ -273,6 +288,7 @@ export function cadenceIntervals(
     burstMs: at('burst'),
     tomorrowMs: at('tomorrow'),
     refillMs: at('refill'),
+    illMs: at('ill'),
   };
 }
 

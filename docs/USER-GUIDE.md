@@ -163,6 +163,26 @@ The **Filter attractions** box narrows both lists.
 A newly added target starts with **every action off** — it only watches and
 alerts. That is on purpose: alerting and booking are separate decisions.
 
+### Single Lightning Lane
+
+Some rides sell a paid Single Lightning Lane (an Individual Lightning Lane)
+instead of, or as well as, a Multi Pass. When today's tipboard has any,
+**Single Lightning Lane** on this screen lists them. **Watch Single LL** adds
+one beside the Multi Pass watches. It is alert only: Autopilot cannot buy it,
+hold it, or check out.
+
+You can limit the alert to a return time between two hours, and to a max
+price. When a return time is available inside those limits, Autopilot chimes,
+vibrates where the phone allows, and logs **Single LL available — buy in the
+Disney app**. Buy it in Disney's own app. **Open Disney** on that line opens
+Disney's site. The same ride shows on Today and on the pocket screen, marked
+Single LL.
+
+The check reads the tipboard Autopilot already loads. While one is watched, an
+idle scan waits 30 seconds instead of 45. A faster drop pace is left as it is.
+Gear → **Polling** has an **ILL watch** pace, with a 5 second floor. Disney
+pushing back still slows or stops the scan, the same as every other check.
+
 ### The five actions
 
 ![A target card unfolded](user-guide/configure-card.png)
@@ -752,8 +772,9 @@ This tab is also the **only** way to request a DAS return time: a **DAS** button
 appears in the header if Disney reports at least one registered party on your
 account. (An existing DAS selection also opens from Plans and the Timeline.)
 
-> The harness cannot show show-times, DAS or ILL prices — its fake clients
-> return nothing for those — so the screenshot above is waits only.
+> The harness cannot show show-times or DAS — its fake clients return nothing
+> for those. The default tipboard also omits Individual Lightning Lane prices;
+> the Single LL scenarios include a fake price so that watch can be tried.
 
 ## 19. The NextLL tab
 
@@ -1074,7 +1095,8 @@ queues were removed. AutoLL v1.0 still carries both; if you need to join a
 boarding group, use Disney's app. A boarding group already in your itinerary
 still displays here.
 
-**Individual Lightning Lane is not booked.** Only Multi Pass.
+**A Single Lightning Lane is not booked.** Autopilot can watch one and alert
+when it is for sale. Buying it stays in Disney's app.
 
 **It cannot protect its own storage.** Everything AutoLL-3 keeps — your party,
 your watch list, and what it has learned about drops — is stored by Safari for
@@ -1137,6 +1159,7 @@ These are the built-in paces. Gear → **Polling** can change each one.
 | Tomorrow | 15 s | 1 s | 10 min | Booking date is tomorrow, 7am–10pm park time |
 | NextLL quick search | 0.6 s | 0.5 s | 10 min | A hand-started book search |
 | Time Search | 6 s | 1 s | 10 min | A hand-started time search or Change attraction |
+| ILL watch | 30 s | 5 s | 10 min | A Single Lightning Lane is watched and the other pace is slower |
 
 Every pace except Time Search is spread ±20% so the pattern is not perfectly
 regular. Time Search waits exactly its interval unless you set a jitter.

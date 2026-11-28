@@ -20,6 +20,8 @@ import {
   APPROACH_INTERVAL_MS,
   BURST_INTERVAL_MS,
   IDLE_INTERVAL_MS,
+  ILL_INTERVAL_MS,
+  ILL_MIN_INTERVAL_MS,
   MIN_INTERVAL_MS,
   RAPID_INTERVAL_MS,
   RAPID_MIN_INTERVAL_MS,
@@ -37,6 +39,7 @@ const BUILT_IN: Record<string, number> = {
   burst: BURST_INTERVAL_MS,
   tomorrow: TOMORROW_INTERVAL_MS,
   refill: REFILL_INTERVAL_MS,
+  ill: ILL_INTERVAL_MS,
 };
 
 beforeEach(() => {
@@ -60,9 +63,11 @@ describe('polling defaults', () => {
     expect(specFor('nextll').floorMs).toBe(RAPID_MIN_INTERVAL_MS);
     expect(specFor('nextll').defaultJitterPercent).toBe(20);
     for (const spec of POLLING_SPECS) {
-      if (spec.rule === 'nextll') continue;
+      if (spec.rule === 'nextll' || spec.rule === 'ill') continue;
       expect(spec.floorMs).toBe(MIN_INTERVAL_MS);
     }
+    expect(specFor('ill').floorMs).toBe(ILL_MIN_INTERVAL_MS);
+    expect(specFor('ill').defaultMs).toBe(ILL_INTERVAL_MS);
     expect(specFor('timeSearch').defaultJitterPercent).toBe(0);
   });
 

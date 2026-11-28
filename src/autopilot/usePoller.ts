@@ -90,6 +90,8 @@ export interface PollerOptions {
   rapid?: boolean;
   /** A deliberate tomorrow watch, paced for cancellation releases. */
   tomorrow?: boolean;
+  /** A Single Lightning Lane is being watched, so idle waits are shortened. */
+  ill?: boolean;
   /**
    * `refusalCount()`, from `pushback.ts`. A change while running ends the run
    * as `stopped`, reason `refused`, however far the tick has got and whichever
@@ -165,6 +167,7 @@ export default function usePoller({
   nextBookTimes,
   rapid,
   tomorrow,
+  ill,
   stopEpoch = 0,
   runEpoch = 0,
 }: PollerOptions): PollerStatus {
@@ -185,12 +188,14 @@ export default function usePoller({
   const nextBookTimesRef = useRef(nextBookTimes);
   const rapidRef = useRef(rapid);
   const tomorrowRef = useRef(tomorrow);
+  const illRef = useRef(ill);
   onTickRef.current = onTick;
   dropTimesRef.current = dropTimes;
   refillWindowsRef.current = refillWindows;
   nextBookTimesRef.current = nextBookTimes;
   rapidRef.current = rapid;
   tomorrowRef.current = tomorrow;
+  illRef.current = ill;
 
   useEffect(() => {
     if (!enabled) {
@@ -327,6 +332,7 @@ export default function usePoller({
         nextBookTimes: nextBookTimesRef.current,
         rapid: rapidRef.current,
         tomorrow: tomorrowRef.current,
+        ill: illRef.current,
         intervals: cadenceIntervals(),
       });
       const pacing = pacingFor(next.rule);

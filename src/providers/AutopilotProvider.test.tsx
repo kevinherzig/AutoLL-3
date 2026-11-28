@@ -10,6 +10,7 @@ import { Booking, notePlansGaps } from '@/api/itinerary';
 import { Experience, FlexExperience } from '@/api/ll';
 import { fireAlert, primeAudio, rearmAudio } from '@/autopilot/alert';
 import { AutoBookLedger, CONFIRM_ABSENT_POLLS } from '@/autopilot/autobook';
+import { ILL_ALERT } from '@/autopilot/ill';
 import {
   LEASE_TTL_MS,
   QUARANTINE_KEY,
@@ -639,6 +640,38 @@ describe('AutopilotProvider', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000 * 3);
     });
+    expect(fireAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('alerts once for a Single Lightning Lane and does not book it', async () => {
+    saveWatchList([{ experienceId: BZ, ill: true }]);
+    const { pollExperiences } = setup([
+      {
+        ...available(BZ, new ParkTime(11, 20)),
+        flex: { available: false },
+        individual: {
+          available: true,
+          displayPrice: '$15',
+          nextAvailableTime: new ParkTime(11, 20),
+        },
+      },
+    ]);
+    await enable();
+    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(1));
+    expect(fireAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: ILL_ALERT,
+        tag: `${NOTIFICATION_TAG_NAMESPACE}ill-${TODAY}-${BZ}`,
+      })
+    );
+    expect(screen.getByTestId('sessionLog')).toHaveTextContent('1');
+    const asked = pollExperiences.mock.calls.length;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() =>
+      expect(pollExperiences.mock.calls.length).toBeGreaterThan(asked)
+    );
     expect(fireAlert).toHaveBeenCalledTimes(1);
   });
 

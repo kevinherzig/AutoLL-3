@@ -888,6 +888,21 @@
         only watches and alerts. That is on purpose: alerting and booking are
         separate decisions.
       </p>
+      <h4>Single Lightning Lane</h4>
+      <p>
+        Some rides sell a paid Single Lightning Lane (an Individual Lightning
+        Lane) instead of, or as well as, a Multi Pass. When today's tipboard has
+        any, <span class="ui">Single Lightning Lane</span> on this screen lists
+        them. <span class="ui">Watch Single LL</span> adds one beside the Multi
+        Pass watches. It is alert only: Autopilot cannot buy it, hold it, or
+        check out. You can limit the alert to a return time between two hours,
+        and to a max price. When one is available inside those limits, Autopilot
+        chimes and logs “Single LL available — buy in the Disney app”. Buy it
+        in Disney's own app. The same ride shows on Today and on the pocket
+        screen, marked Single LL. While one is watched, an idle scan waits 30
+        seconds instead of 45. Gear → <span class="ui">Polling</span> has an
+        <span class="ui">ILL watch</span> pace, with a 5 second floor.
+      </p>
 
       <h4>The five actions</h4>
       <figure>
@@ -1760,8 +1775,9 @@
       <figure class="float">
         <img src="user-guide/times.png" alt="The Times Guide, showing standby waits grouped by land: Adventureland, Frontierland, Liberty Square and Fantasyland." loading="lazy">
         <figcaption>
-          Waits grouped by land. The harness's fake clients return no show times,
-          DAS or ILL prices, so this shot is waits only.
+          Waits grouped by land. The harness's fake clients return no show times
+          or DAS, and the default tipboard omits ILL prices, so this shot is
+          waits only.
         </figcaption>
       </figure>
       <p>
@@ -2273,8 +2289,9 @@
         <strong>Walt Disney World Lightning Lane Multi Pass only.</strong>
         Disneyland and virtual queues were removed. AutoLL v1.0 still carries
         both; if you need to join a boarding group, use Disney's app. A boarding
-        group already in your itinerary still displays here. Individual
-        Lightning Lane is not booked either — only Multi Pass.
+        group already in your itinerary still displays here. A Single Lightning
+        Lane is not booked either. Autopilot can watch one and alert when it is
+        for sale. Buying it stays in Disney's app.
       </p>
       <p>
         <strong>It cannot protect its own storage.</strong> Everything AutoLL-3
@@ -2332,6 +2349,7 @@
             <tr><td>Tomorrow</td><td>15 s</td><td>Booking date is tomorrow, 7am–10pm park time</td></tr>
             <tr><td>NextLL quick search</td><td>0.6 s</td><td>A hand-started book search</td></tr>
             <tr><td>Time Search</td><td>6 s</td><td>A hand-started time search</td></tr>
+            <tr><td>ILL watch</td><td>30 s</td><td>A Single Lightning Lane is watched and the other pace is slower. Floor 5 s.</td></tr>
           </tbody>
         </table>
       </div>

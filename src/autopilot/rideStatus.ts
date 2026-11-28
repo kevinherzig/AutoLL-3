@@ -1,5 +1,6 @@
 import { LLMP, isLLMP } from '@/api/itinerary';
 import { skipText } from '@/autopilot/events';
+import { ILL_ALERT } from '@/autopilot/ill';
 import { BookingLogEntry, Skip } from '@/contexts/AutopilotContext';
 import { ParkTime, formatTime, parkDate } from '@/datetime';
 
@@ -28,6 +29,8 @@ export interface RideStatusRow {
   checks?: number;
   /** The return window currently held, when plans show one for this day. */
   held?: { start: ParkTime; end?: ParkTime };
+  /** A paid Single Lightning Lane watch. Alert only. */
+  ill?: boolean;
 }
 
 /**
@@ -74,6 +77,11 @@ export function messageForLog(entry: BookingLogEntry): {
       return {
         level: 'warn',
         message: entry.detail ? `Failed: ${entry.detail}` : 'Failed',
+      };
+    case 'ill':
+      return {
+        level: 'info',
+        message: entry.detail ? `${ILL_ALERT} · ${entry.detail}` : ILL_ALERT,
       };
   }
 }
@@ -170,6 +178,7 @@ export function rideRows({
       message,
       level,
       ...(count !== undefined ? { checks: count } : {}),
+      ...(target.ill ? { ill: true } : {}),
       held: heldFor(held, target.experienceId),
     };
   });

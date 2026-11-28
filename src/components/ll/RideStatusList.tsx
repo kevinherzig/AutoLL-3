@@ -1,3 +1,4 @@
+import { DISNEY_APP_URL } from '@/autopilot/ill';
 import { RideStatusRow } from '@/autopilot/rideStatus';
 import { Time } from '@/components/Time';
 
@@ -24,7 +25,14 @@ export default function RideStatusList({ rows }: { rows: RideStatusRow[] }) {
       {rows.map(row => (
         <li key={row.experienceId} className="py-1.5">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="min-w-0 truncate font-semibold">{row.name}</span>
+            <span className="min-w-0 truncate font-semibold">
+              {row.name}
+              {row.ill && (
+                <span className="ml-1 text-xs font-normal text-gray-500">
+                  Single LL
+                </span>
+              )}
+            </span>
             {row.at && (
               <Time time={row.at} className="shrink-0 text-xs text-gray-500" />
             )}
@@ -32,6 +40,19 @@ export default function RideStatusList({ rows }: { rows: RideStatusRow[] }) {
           <p className={`break-words ${LEVEL_CLASS[row.level]}`}>
             {row.message}
           </p>
+          {row.ill && row.message.startsWith('Single LL available') && (
+            <p>
+              <a
+                className="underline"
+                href={DISNEY_APP_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open Disney
+              </a>
+              <span className="text-gray-500"> · alert only</span>
+            </p>
+          )}
           <p className="text-xs text-gray-500">
             {row.held && (
               <>

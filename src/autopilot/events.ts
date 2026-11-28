@@ -1,3 +1,4 @@
+import { ILL_ALERT } from '@/autopilot/ill';
 import { syncedParkTimeAt } from '@/autopilot/schedule';
 import { modeText } from '@/autopilot/status';
 import { PollerStatus } from '@/autopilot/usePoller';
@@ -123,6 +124,15 @@ function actionEvent(entry: BookingLogEntry): AutopilotEvent {
     case 'failed': {
       const why = detail ? `: ${detail}` : '';
       return { at, level: 'warn', text: `Failed on ${name}${why}` };
+    }
+    case 'ill': {
+      const price = detail ? ` (${detail})` : '';
+      const when = returnTime ? ` at ${fmt(returnTime)}` : '';
+      return {
+        at,
+        level: 'info',
+        text: `${ILL_ALERT}: ${name}${when}${price}`,
+      };
     }
     default:
       return unhandledStatus(status);

@@ -108,6 +108,15 @@ export interface AutopilotState {
   ) => void;
   /** Set a user-defined priority for this target within its day plan. */
   setTargetRank: (experienceId: string, rank?: number) => void;
+  /**
+   * Watch this attraction's Single Lightning Lane. Alert only: nothing is
+   * bought. An existing Multi Pass watch for the same ride keeps its flags.
+   */
+  watchIll: (experienceId: string, name?: string) => void;
+  /** Stop the Single LL watch. A target that only existed for it is removed. */
+  stopIll: (experienceId: string) => void;
+  /** Dollars. Omit to clear the cap. */
+  setIllMaxPrice: (experienceId: string, dollars?: number) => void;
   /** Mark an easy early target as the day's optional passkey. */
   togglePasskey: (experienceId: string) => void;
   /** Whether Disney has confirmed the Tier 1 limit is lifted for the selected party. */
@@ -182,6 +191,9 @@ export default createContext<AutopilotState>({
   toggleAutoSwap: () => undefined,
   setTargetWindow: () => undefined,
   setTargetRank: () => undefined,
+  watchIll: () => undefined,
+  stopIll: () => undefined,
+  setIllMaxPrice: () => undefined,
   togglePasskey: () => undefined,
   passkeyStatus: 'off',
   notifications: 'unsupported',
