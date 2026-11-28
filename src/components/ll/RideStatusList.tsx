@@ -57,7 +57,9 @@ export default function RideStatusList({ rows }: { rows: RideStatusRow[] }) {
                 >
                   Open Disney
                 </a>
-                <span className="text-gray-500"> · alert only</span>
+                {!row.bookedIll && (
+                  <span className="text-gray-500"> · alert only</span>
+                )}
               </p>
             )}
           <p className="text-xs text-gray-500">
