@@ -41,27 +41,41 @@ export interface HeldSingleLL {
  * One per attraction: the earliest return, which is the one a better time
  * would replace. Read from plans the app already loaded. No new request.
  */
+export function heldSinglePasses(
+  plans: Booking[],
+  parkId: string,
+  date: string
+): LightningLane[] {
+  const byId = new Map<string, LightningLane>();
+  for (const plan of plans) {
+    if (!isLLSP(plan) || plan.park.id !== parkId) continue;
+    const when = heldReturn(plan);
+    if (!when || parkDate(when) !== date) continue;
+    const prior = byId.get(plan.facilityId);
+    const priorTime = prior ? heldReturn(prior)?.time : undefined;
+    if (!prior || (priorTime && +when.time < +priorTime)) {
+      byId.set(plan.facilityId, plan);
+    }
+  }
+  return [...byId.values()];
+}
+
 export function heldSingleLL(
   plans: Booking[],
   parkId: string,
   date: string
 ): HeldSingleLL[] {
-  const byId = new Map<string, HeldSingleLL>();
-  for (const plan of plans) {
-    if (!isLLSP(plan) || plan.park.id !== parkId) continue;
+  return heldSinglePasses(plans, parkId, date).flatMap(plan => {
     const when = heldReturn(plan);
-    if (!when || parkDate(when) !== date) continue;
-    const next = {
-      experienceId: plan.facilityId,
-      name: plan.name,
-      returnTime: when.time,
-    };
-    const prior = byId.get(plan.facilityId);
-    if (!prior || +next.returnTime < +prior.returnTime) {
-      byId.set(plan.facilityId, next);
-    }
-  }
-  return [...byId.values()];
+    if (!when) return [];
+    return [
+      {
+        experienceId: plan.facilityId,
+        name: plan.name,
+        returnTime: when.time,
+      },
+    ];
+  });
 }
 
 function heldReturn(

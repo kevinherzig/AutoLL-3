@@ -1,11 +1,12 @@
-import { use } from 'react';
+import { use, useState } from 'react';
 
 import { Experience } from '@/api/ll';
 import { MIN_IMPROVEMENT_MINUTES } from '@/autopilot/automodify';
-import { DISNEY_APP_URL, heldSingleLL } from '@/autopilot/ill';
+import { DISNEY_APP_URL, heldSinglePasses } from '@/autopilot/ill';
 import { WatchTarget, targetActs } from '@/autopilot/watchlist';
 import Button from '@/components/Button';
 import { Time } from '@/components/Time';
+import { IllProbeButton, IllProbeLog } from '@/components/ll/IllProbe';
 import AutopilotContext from '@/contexts/AutopilotContext';
 import BookingDateContext from '@/contexts/BookingDateContext';
 import ExperiencesContext from '@/contexts/ExperiencesContext';
@@ -36,11 +37,24 @@ export default function IllWatch({ filterText }: { filterText: string }) {
     setTargetWindow,
   } = use(AutopilotContext);
   const needle = filterText.trim().toLowerCase();
+  const [probes, setProbes] = useState(0);
+  const passes = heldSinglePasses(plans, park.id, bookingDate);
+  const passById = new Map(passes.map(pass => [pass.facilityId, pass]));
   const bookedById = new Map(
-    heldSingleLL(plans, park.id, bookingDate).map(item => [
-      item.experienceId,
-      item,
-    ])
+    passes.flatMap(pass => {
+      const time = pass.start.time;
+      if (!time) return [];
+      return [
+        [
+          pass.facilityId,
+          {
+            experienceId: pass.facilityId,
+            name: pass.name,
+            returnTime: time,
+          },
+        ] as const,
+      ];
+    })
   );
   const selling = experiences.filter(
     (exp): exp is Experience => !!exp.individual
@@ -136,6 +150,15 @@ export default function IllWatch({ filterText }: { filterText: string }) {
                     </Button>
                   )}
                 </div>
+                {row.booked && passById.get(row.id) && (
+                  <IllProbeButton
+                    booking={passById.get(row.id)!}
+                    nextAvailable={
+                      row.experience?.individual?.nextAvailableTime
+                    }
+                    onDone={() => setProbes(count => count + 1)}
+                  />
+                )}
                 {watching && target && (
                   <IllSetup
                     name={row.name}
@@ -155,6 +178,7 @@ export default function IllWatch({ filterText }: { filterText: string }) {
           })}
         </ul>
       )}
+      <IllProbeLog refresh={probes} />
     </section>
   );
 }

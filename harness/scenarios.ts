@@ -1,5 +1,7 @@
 import { Booking } from '@/api/itinerary';
+import { MOD_OFFER_PATH } from '@/api/ll';
 import { ILL_ALERT, betterIllMessage } from '@/autopilot/ill';
+import { saveProbe } from '@/autopilot/illProbe';
 import { RideCheck } from '@/autopilot/rideStatus';
 import { DEFAULT_SETTINGS, saveSettings } from '@/autopilot/storage';
 import { PollerStatus } from '@/autopilot/usePoller';
@@ -372,6 +374,25 @@ export const SCENARIOS: Scenario[] = [
           before: inMinutes(80),
         }),
       ]);
+      saveProbe({
+        at: new Date(Date.now() - 60_000).toISOString(),
+        path: MOD_OFFER_PATH,
+        name: nameOf(IDS.mineTrain),
+        targetedTimeSource: 'individual.nextAvailableTime',
+        request: {
+          date: parkDate(),
+          parkId: mk.id,
+          guestIds: ['guest-1'],
+          targetedTime: '13:20:00',
+          ignoredBookedExperienceIds: null,
+          experienceId: IDS.mineTrain,
+          originalExperienceId: IDS.mineTrain,
+          originalEntitlementIds: ['entitlement-1'],
+        },
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: '{"offerType":"SAMPLE","priceDifference":null,"note":"redacted harness sample"}',
+      });
     },
     screen: 'configure',
   },
