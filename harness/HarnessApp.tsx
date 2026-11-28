@@ -51,7 +51,9 @@ export default function HarnessApp({
                             a stack entry replaced by `goTo` carries no
                             provider mounted inside it. */}
                         <TopAutopilotProvider>
-                          <PocketShieldProvider>
+                          <PocketShieldProvider
+                            initialShielded={!!scenario.pocket}
+                          >
                             <NavProvider>
                               <HarnessRoot scenario={scenario} world={world} />
                             </NavProvider>

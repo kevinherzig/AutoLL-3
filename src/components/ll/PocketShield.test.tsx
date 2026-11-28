@@ -8,9 +8,11 @@ import {
 } from '@testing-library/react';
 
 import { primeAudio, resetAudioForTests } from '@/autopilot/alert';
+import { noteThrottle, resetPushback } from '@/autopilot/pushback';
 import { holdScreenAwake, releaseScreenAwake } from '@/autopilot/wakelock';
 import { AutopilotState } from '@/contexts/AutopilotContext';
 import TopAutopilotContext from '@/contexts/TopAutopilotContext';
+import { ParkTime } from '@/datetime';
 
 import PocketShield from './PocketShield';
 import {
@@ -716,6 +718,68 @@ describe('the pocket shield', () => {
     expect(screen.getByText(/is off and is no longer checking/i)).toBeVisible();
     expect(backdrop()).toHaveClass('bg-red-950');
     expect(screen.queryByTestId('pocket-health')).not.toBeInTheDocument();
+  });
+
+  it('shows each watched ride, and hides rides past the first five', () => {
+    setup({
+      targetsHere: [
+        {
+          experienceId: 'late',
+          name: 'Jungle Cruise',
+          rank: 2,
+          autoBook: true,
+        },
+        {
+          experienceId: 'first',
+          name: 'Space Mountain',
+          rank: 1,
+          autoBook: true,
+        },
+        ...[3, 4, 5, 6].map(rank => ({
+          experienceId: `ride-${rank}`,
+          name: `Ride ${rank}`,
+          rank,
+          autoBook: true,
+        })),
+      ],
+      rideChecks: {
+        first: {
+          experienceId: 'first',
+          name: 'Space Mountain',
+          at: new ParkTime(13, 4),
+          message: 'No availability',
+          level: 'info' as const,
+          checks: 2,
+        },
+      },
+      status: { mode: 'burst', consecutiveFailures: 0, polls: 2 },
+    });
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent('Space Mountain');
+    expect(rows[0]).toHaveTextContent('No availability');
+    expect(rows[0]).toHaveTextContent('1:04');
+    expect(rows[1]).toHaveTextContent('Jungle Cruise');
+    expect(rows[1]).toHaveTextContent('Waiting for first check');
+    expect(screen.getByText('Checking rapidly')).toBeInTheDocument();
+    expect(screen.getByText(/Last check/)).toBeInTheDocument();
+    expect(screen.getByText('+ 1 more')).toBeInTheDocument();
+    expect(screen.queryByText('Ride 6')).not.toBeInTheDocument();
+  });
+
+  it('says when Disney has asked Autopilot to slow down', () => {
+    resetPushback();
+    noteThrottle(60_000);
+    setup({
+      status: {
+        mode: 'waiting',
+        consecutiveFailures: 0,
+        polls: 4,
+        waitUntil: Date.now() + 60_000,
+      },
+    });
+    expect(screen.getByText(/Disney asked to slow down until/)).toBeVisible();
+    resetPushback();
   });
 
   it('counts only unpaused targets with an automatic action', () => {

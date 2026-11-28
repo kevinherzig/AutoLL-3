@@ -20,10 +20,13 @@ import PocketShieldContext from '@/contexts/PocketShieldContext';
  */
 export default function PocketShieldProvider({
   children,
+  initialShielded = false,
 }: {
   children: React.ReactNode;
+  /** Harness only: open the lock screen without a tap. */
+  initialShielded?: boolean;
 }) {
-  const [shielded, setShielded] = useState(false);
+  const [shielded, setShielded] = useState(initialShielded);
   // Learned from a deliberate moving-target sequence and deliberately kept in
   // memory only. A wide thumb should not pay the escape cost every time the
   // phone is re-pocketed, while a reload starts from the strict defaults.

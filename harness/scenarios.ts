@@ -44,6 +44,8 @@ export interface Scenario {
   screen?: ScreenName;
   /** The Home tab to land on; Today unless a scenario is about another. */
   tab?: 'Today' | 'LL' | 'Times' | 'Plans' | 'NextLL';
+  /** Open the pocket lock screen as soon as the harness mounts. */
+  pocket?: boolean;
   /** What the party holds, when it is not the usual two passes and lunch. */
   plans?: () => Booking[];
 }
@@ -185,6 +187,44 @@ export const SCENARIOS: Scenario[] = [
       'Autopilot is checking. Each watched ride has its own latest outcome; the cadence and local timing stay once, above the list. Jungle Cruise has not been checked yet.',
     script: DEFAULT_SCRIPT,
     seed: seedCommon,
+    autopilot: {
+      ...running,
+      status: {
+        ...bursting,
+        mode: 'approach',
+        polls: 3,
+        refillWindow: { start: inMinutes(-30), end: inMinutes(90) },
+        target: undefined,
+        secondsToTarget: undefined,
+      },
+      rideChecks: {
+        [IDS.spaceMountain]: {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          at: inMinutes(-1),
+          message: 'Skipped: the time was not enough better to move for',
+          level: 'info',
+          checks: 3,
+        },
+        [IDS.hauntedMansion]: {
+          experienceId: IDS.hauntedMansion,
+          name: nameOf(IDS.hauntedMansion),
+          at: inMinutes(-2),
+          message: 'Moved to a return 40 min sooner',
+          level: 'info',
+          checks: 3,
+        },
+      } satisfies Record<string, RideCheck>,
+    },
+  },
+  {
+    id: 'pocket',
+    title: 'Pocket lock screen',
+    blurb:
+      'The screen a pocketed phone shows. Park, day, cadence, and each watched ride, with Jungle Cruise still waiting for its first check.',
+    script: DEFAULT_SCRIPT,
+    seed: seedCommon,
+    pocket: true,
     autopilot: {
       ...running,
       status: {
