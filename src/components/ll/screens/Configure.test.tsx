@@ -588,11 +588,14 @@ describe('Probe change offer', () => {
   } as LightningLane;
 
   it('confirms before asking and never books', async () => {
-    const probeChangeOffer = jest.fn(async () => ({
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-      body: '{"offerType":"SAMPLE","price":0}',
-    }));
+    const probeChangeOffer = jest.fn(async (data: unknown) => {
+      void data;
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: '{"offerType":"SAMPLE","price":0}',
+      };
+    });
     const book = jest.fn();
     setup({
       plans: [pass],
@@ -604,7 +607,7 @@ describe('Probe change offer', () => {
     expect(book).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Ask Disney' }));
     await waitFor(() => expect(probeChangeOffer).toHaveBeenCalledTimes(1));
-    const sent = probeChangeOffer.mock.calls[0]?.[0] as {
+    const sent = probeChangeOffer.mock.calls[0]?.[0] as unknown as {
       experienceId: string;
       originalEntitlementIds: string[];
     };

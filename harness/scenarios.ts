@@ -378,7 +378,7 @@ export const SCENARIOS: Scenario[] = [
         at: new Date(Date.now() - 60_000).toISOString(),
         path: MOD_OFFER_PATH,
         name: nameOf(IDS.mineTrain),
-        targetedTimeSource: 'individual.nextAvailableTime',
+        targetedTimeSource: 'tipboard-next',
         request: {
           date: parkDate(),
           parkId: mk.id,

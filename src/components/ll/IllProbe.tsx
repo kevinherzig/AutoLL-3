@@ -5,10 +5,13 @@ import { createBackup, shareBackup } from '@/autopilot/backup';
 import {
   IllProbeRecord,
   PROBE_CONFIRM,
+  isLaterParkTime,
   loadProbes,
+  probeTargetTime,
   runIllProbe,
 } from '@/autopilot/illProbe';
 import { lastPushback } from '@/autopilot/pushback';
+import { syncedParkTime } from '@/autopilot/schedule';
 import Button from '@/components/Button';
 import ClientsContext from '@/contexts/ClientsContext';
 import { ParkTime } from '@/datetime';
@@ -32,7 +35,22 @@ export function IllProbeButton({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string>();
+  const [custom, setCustom] = useState('');
+  const parkNow = syncedParkTime();
+  const chosen = probeTargetTime({
+    now: parkNow,
+    nextAvailable,
+    bookedStart: booking.start.time,
+  });
+  const shown = custom || String(chosen.time).slice(0, 5);
   const ask = async () => {
+    const now = syncedParkTime();
+    const typed = custom ? ParkTime.from(custom) : undefined;
+    if (typed && !isLaterParkTime(typed, now)) {
+      setNote('That time is already past.');
+      setConfirming(false);
+      return;
+    }
     setConfirming(false);
     setBusy(true);
     setNote(undefined);
@@ -40,6 +58,8 @@ export function IllProbeButton({
       const result = await runIllProbe({
         booking,
         nextAvailable,
+        parkNow: now,
+        override: typed && !typed.equals(chosen.time) ? typed : undefined,
         pushback: lastPushback(),
         send: data => ll.probeChangeOffer(data),
       });
@@ -53,9 +73,25 @@ export function IllProbeButton({
   };
   return (
     <div className="mt-2">
-      <Button type="small" disabled={busy} onClick={() => setConfirming(true)}>
-        Probe change offer
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1 text-xs text-gray-600">
+          Offer time
+          <input
+            type="time"
+            aria-label={`Offer time for ${booking.name}`}
+            className="rounded-sm border border-gray-300 px-1 py-0.5"
+            value={shown}
+            onChange={event => setCustom(event.target.value)}
+          />
+        </label>
+        <Button
+          type="small"
+          disabled={busy}
+          onClick={() => setConfirming(true)}
+        >
+          Probe change offer
+        </Button>
+      </div>
       {confirming && (
         <div
           className="mt-2 rounded-sm bg-amber-50 p-2 text-xs text-amber-950"

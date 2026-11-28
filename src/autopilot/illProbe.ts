@@ -29,31 +29,82 @@ export const PROBE_FORBIDDEN = [
   '/ea-vas/planning/api/v1/experiences/mod/offerset/times/fulfill',
 ];
 
+export type TargetedTimeSource =
+  | 'tipboard-next'
+  | 'booked-start'
+  | 'now+30'
+  | 'override';
+
 export interface ModifyOfferRequest {
   body: Record<string, unknown>;
   /**
-   * Multi Pass sends `flex.nextAvailableTime`. A Single LL has no flex time,
-   * so this probe sends the tipboard's `individual.nextAvailableTime`, or
-   * `08:00:00` when that is missing. `offerType` is not part of this request.
+   * Where `targetedTime` came from. A past time is never sent. Multi Pass
+   * would use `flex.nextAvailableTime`; this uses the tipboard's individual
+   * time, then the held return, then half an hour from now.
    */
-  targetedTimeSource: 'individual.nextAvailableTime' | 'fallback-08:00';
+  targetedTimeSource: TargetedTimeSource;
+}
+
+/** Later in the park day. Equal is not later. */
+export function isLaterParkTime(time: ParkTime, now: ParkTime): boolean {
+  return +time > +now;
+}
+
+/** Add 30 minutes, then move up to the next 5-minute mark. */
+export function probeTimeFromNow(now: ParkTime): ParkTime {
+  const plus = now.add({ minutes: 30 });
+  const total = plus.hour * 3600 + plus.minute * 60 + plus.second;
+  const step = 5 * 60;
+  const rounded = total % step === 0 ? total : total + (step - (total % step));
+  const wrapped = rounded % 86400;
+  return new ParkTime(
+    Math.floor(wrapped / 3600),
+    Math.floor((wrapped % 3600) / 60),
+    0
+  );
+}
+
+/** The future time to ask for, and which rule produced it. */
+export function probeTargetTime(input: {
+  now: ParkTime;
+  nextAvailable?: ParkTime;
+  bookedStart?: ParkTime;
+}): { time: ParkTime; source: Exclude<TargetedTimeSource, 'override'> } {
+  if (input.nextAvailable && isLaterParkTime(input.nextAvailable, input.now)) {
+    return { time: input.nextAvailable, source: 'tipboard-next' };
+  }
+  if (input.bookedStart && isLaterParkTime(input.bookedStart, input.now)) {
+    return { time: input.bookedStart, source: 'booked-start' };
+  }
+  return { time: probeTimeFromNow(input.now), source: 'now+30' };
 }
 
 /** The modify-offer body, for this entitlement's ride, park, and day. */
 export function modifyOfferRequest(
   booking: LightningLane,
-  nextAvailable?: ParkTime
+  options: {
+    now: ParkTime;
+    nextAvailable?: ParkTime;
+    /** A time typed next to the button. A past one is ignored. */
+    override?: ParkTime;
+  }
 ): ModifyOfferRequest {
-  const targetedTimeSource = nextAvailable
-    ? 'individual.nextAvailableTime'
-    : 'fallback-08:00';
+  const chosen = probeTargetTime({
+    now: options.now,
+    nextAvailable: options.nextAvailable,
+    bookedStart: booking.start.time,
+  });
+  const picked =
+    options.override && isLaterParkTime(options.override, options.now)
+      ? { time: options.override, source: 'override' as const }
+      : chosen;
   return {
-    targetedTimeSource,
+    targetedTimeSource: picked.source,
     body: {
       date: booking.start.date,
       parkId: booking.park.id,
       guestIds: booking.guests.map(guest => guest.id),
-      targetedTime: nextAvailable ? String(nextAvailable) : '08:00:00',
+      targetedTime: String(picked.time),
       ignoredBookedExperienceIds: null,
       experienceId: booking.facilityId,
       originalExperienceId: booking.experience?.id ?? booking.facilityId,
@@ -282,6 +333,10 @@ export interface ProbeSender {
 export async function runIllProbe(options: {
   booking: LightningLane;
   nextAvailable?: ParkTime;
+  /** Park time the offer is aimed at. A past override is not sent. */
+  override?: ParkTime;
+  /** Park-local now, used to refuse a past targeted time. */
+  parkNow?: ParkTime;
   send: ProbeSender;
   secrets?: string[];
   now?: number;
@@ -295,10 +350,11 @@ export async function runIllProbe(options: {
     options.pushback
   );
   if (blocked) return { blocked };
-  const { body, targetedTimeSource } = modifyOfferRequest(
-    options.booking,
-    options.nextAvailable
-  );
+  const { body, targetedTimeSource } = modifyOfferRequest(options.booking, {
+    now: options.parkNow ?? new ParkTime(0),
+    nextAvailable: options.nextAvailable,
+    override: options.override,
+  });
   const secrets = probeSecrets(options.booking, options.secrets);
   let result: ProbeHttpResult;
   try {

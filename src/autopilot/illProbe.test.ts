@@ -44,12 +44,14 @@ beforeEach(() => {
 });
 
 describe('modifyOfferRequest()', () => {
-  it('matches a Multi Pass modify body, using the Single LL time', () => {
-    const { body, targetedTimeSource } = modifyOfferRequest(
-      booking,
-      new ParkTime(13, 20)
-    );
-    expect(targetedTimeSource).toBe('individual.nextAvailableTime');
+  const at = (h: number, m = 0, s = 0) => new ParkTime(h, m, s);
+
+  it('matches a Multi Pass modify body, using a future tipboard time', () => {
+    const { body, targetedTimeSource } = modifyOfferRequest(booking, {
+      now: at(12),
+      nextAvailable: at(13, 20),
+    });
+    expect(targetedTimeSource).toBe('tipboard-next');
     expect(body).toEqual({
       date: '2026-09-08',
       parkId: mk.id,
@@ -63,10 +65,38 @@ describe('modifyOfferRequest()', () => {
     expect(body).not.toHaveProperty('offerType');
   });
 
-  it('uses 08:00:00 when the tipboard has no next time', () => {
-    const { body, targetedTimeSource } = modifyOfferRequest(booking);
-    expect(targetedTimeSource).toBe('fallback-08:00');
-    expect(body.targetedTime).toBe('08:00:00');
+  it('skips a past tipboard time and uses the booked start when that is still ahead', () => {
+    const { body, targetedTimeSource } = modifyOfferRequest(booking, {
+      now: at(15),
+      nextAvailable: at(8),
+    });
+    expect(targetedTimeSource).toBe('booked-start');
+    expect(body.targetedTime).toBe('16:00:00');
+  });
+
+  it('uses now plus 30 minutes, rounded up, when both times are past', () => {
+    const onTheMark = modifyOfferRequest(booking, { now: at(17) });
+    expect(onTheMark.targetedTimeSource).toBe('now+30');
+    expect(onTheMark.body.targetedTime).toBe('17:30:00');
+    const rounded = modifyOfferRequest(booking, { now: at(17, 1) });
+    expect(rounded.body.targetedTime).toBe('17:35:00');
+    const withSeconds = modifyOfferRequest(booking, { now: at(17, 31, 10) });
+    expect(withSeconds.body.targetedTime).toBe('18:05:00');
+  });
+
+  it('sends a typed future time and ignores a typed past time', () => {
+    const typed = modifyOfferRequest(booking, {
+      now: at(15),
+      override: at(18, 10),
+    });
+    expect(typed.targetedTimeSource).toBe('override');
+    expect(typed.body.targetedTime).toBe('18:10:00');
+    const past = modifyOfferRequest(booking, {
+      now: at(15),
+      override: at(8),
+    });
+    expect(past.targetedTimeSource).toBe('booked-start');
+    expect(past.body.targetedTime).toBe('16:00:00');
   });
 });
 
@@ -152,7 +182,7 @@ describe('LLClientWDW.probeChangeOffer()', () => {
       text: async () => '{"offerType":"FLEX","untouched":true}',
     }));
     const prior = global.fetch;
-    global.fetch = fetchMock as typeof fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
     try {
       const client = new LLClientWDW(wdw);
       const result = await client.probeChangeOffer({
@@ -161,11 +191,12 @@ describe('LLClientWDW.probeChangeOffer()', () => {
       expect(result.status).toBe(200);
       expect(result.body).toContain('untouched');
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      const url = String(fetchMock.mock.calls[0]?.[0]);
+      const call = fetchMock.mock.calls[0] as unknown as [unknown, RequestInit];
+      const url = String(call?.[0]);
       expect(url).toContain(MOD_OFFER_PATH);
       expect(url).not.toContain('entitlements/book');
       expect(url).not.toContain('cancel');
-      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      const init = call?.[1];
       expect(init.method).toBe('POST');
       expect(init.redirect).toBe('manual');
       expect(String(init.body)).toContain('guest-real-id');
