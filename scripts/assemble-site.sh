@@ -257,8 +257,15 @@ if [ "$publish" -eq 1 ]; then
   if git show-ref --verify --quiet "refs/heads/$branch"; then
     git worktree add "$wt" "$branch"
   else
-    git worktree add --detach "$wt" HEAD
-    git -C "$wt" checkout --orphan "$branch"
+    # A fresh clone has no local site branch. Continue the one already on
+    # the remote instead of starting a second history that cannot push.
+    git fetch origin "$branch" >/dev/null 2>&1 || true
+    if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+      git worktree add -b "$branch" "$wt" "origin/$branch"
+    else
+      git worktree add --detach "$wt" HEAD
+      git -C "$wt" checkout --orphan "$branch"
+    fi
   fi
   git -C "$wt" rm -rf . >/dev/null 2>&1 || true
   find "$wt" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
