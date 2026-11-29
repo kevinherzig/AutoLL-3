@@ -13,6 +13,7 @@ import useNews from '@/hooks/useNews';
 import { navigate } from '@/navigate';
 import onVisible from '@/onVisible';
 
+import AlarmBanner from './AlarmBanner';
 import LoginForm from './LoginForm';
 import Merlock from './ll/Merlock';
 
@@ -107,18 +108,21 @@ export default function App() {
   }, [loginRequired]);
 
   return (
-    disclaimer ||
-    news ||
-    (loginRequired && resort && (
-      <LoginForm
-        resort={resort}
-        reason={loginReason}
-        onLogin={data => {
-          authStore.setData(data);
-          requireLogin(false);
-        }}
-      />
-    )) ||
-    content
+    <>
+      <AlarmBanner />
+      {disclaimer ||
+        news ||
+        (loginRequired && resort && (
+          <LoginForm
+            resort={resort}
+            reason={loginReason}
+            onLogin={data => {
+              authStore.setData(data);
+              requireLogin(false);
+            }}
+          />
+        )) ||
+        content}
+    </>
   );
 }

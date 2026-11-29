@@ -3,8 +3,8 @@ import { use, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { LLMP, isLLMP } from '@/api/itinerary';
 import {
   audioStatus,
-  soundCheck,
   subscribeAudioStatus,
+  testAlarm,
 } from '@/autopilot/alert';
 import { checklist, windowsKey } from '@/autopilot/checklist';
 import { describeMode } from '@/autopilot/describe';
@@ -162,7 +162,7 @@ export default function Today({ ref }: HomeTabProps) {
     screenAwakeStatus,
     screenAwakeStatus
   );
-  const checkSound = () => void soundCheck();
+  const checkSound = () => void testAlarm();
   // Armed means it will act: a paused target keeps its arming but is counted
   // with the paused, not with the armed.
   const armed = targetsHere.filter(t => targetActs(t) && !t.paused).length;
@@ -460,7 +460,7 @@ export default function Today({ ref }: HomeTabProps) {
                 : 'Test alert sound before starting Autopilot.'}
           </span>
           <Button type="small" onClick={checkSound}>
-            Test sound
+            Test alarm
           </Button>
         </div>
       )}

@@ -15,6 +15,7 @@ import ExitIcon from '@/icons/ExitIcon';
 import SettingsIcon from '@/icons/SettingsIcon';
 import UserIcon from '@/icons/UserIcon';
 
+import Alerts from '../Alerts';
 import BackupRestore from '../BackupRestore';
 import PartySelector from '../PartySelector';
 import Polling from '../Polling';
@@ -43,6 +44,11 @@ export default function SettingsButton() {
         text: 'Polling',
         icon: <ClockIcon />,
         action: () => goTo(<Polling />),
+      },
+      {
+        text: 'Alerts',
+        icon: <SettingsIcon />,
+        action: () => goTo(<Alerts />),
       },
       {
         text: 'Log Out',

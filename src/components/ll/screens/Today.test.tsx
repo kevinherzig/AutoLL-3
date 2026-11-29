@@ -705,7 +705,7 @@ describe('Today alert sound', () => {
   // only ever report failure.
   it('says nothing where the browser has no audio at all', () => {
     setup({ enabled: true });
-    expect(screen.queryByText('Test sound')).not.toBeInTheDocument();
+    expect(screen.queryByText('Test alarm')).not.toBeInTheDocument();
   });
 
   it('warns while sound would be silent', () => {
@@ -745,7 +745,7 @@ describe('Today alert sound', () => {
     const ctx = fakeAudio('suspended');
     setup({ enabled: true });
     await act(async () => {
-      screen.getByText('Test sound').click();
+      screen.getByText('Test alarm').click();
     });
     expect(ctx.resume).toHaveBeenCalled();
     // Actually played, not merely woken: the point of the button is hearing it.
@@ -760,7 +760,7 @@ describe('Today alert sound', () => {
     });
     setup({ enabled: true });
     await act(async () => {
-      screen.getByText('Test sound').click();
+      screen.getByText('Test alarm').click();
     });
     expect(screen.getByText(/Alert sound is not armed/)).toBeVisible();
   });
