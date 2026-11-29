@@ -128,7 +128,7 @@ export function replaceDocumentWithFork(doc: Document = document): void {
   head.innerHTML =
     `<meta charset="utf-8">` +
     `<meta name="autoll-base" content="${FORK_BASE}">` +
-    `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">` +
     `<link rel="stylesheet" href="${FORK_BASE}bg1.css?v=${v}">`;
   const note = doc.createElement('p');
   note.id = 'autoll-boot';
@@ -141,14 +141,22 @@ export function replaceDocumentWithFork(doc: Document = document): void {
 }
 
 /**
+ * How long to watch for the upstream bundle painting over this one.
+ *
+ * The race is the first moments after the bookmarklet runs. Watching the
+ * whole document for attributes and text after that records every Autopilot
+ * poll, and WebKit keeps those records for the life of the tab. A long run
+ * then delivers taps twice: the control opens, and the late click closes it.
+ */
+export const UPSTREAM_WATCH_MS = 15_000;
+
+/**
  * If the upstream bundle painted this document, wipe it and load the fork.
  *
- * One replacement per tab. The autoloader's module has already evaluated, so
- * it does not run again in the rebuilt page.
- */
-/**
- * Returns true when the upstream bundle already owned the document and a
- * fork reload has been started. The caller must not paint over that.
+ * Returns true when a fork reload has been started. The caller must not paint
+ * over that. One replacement per tab. The watch is child-list only and stops
+ * after `UPSTREAM_WATCH_MS`, so a day of polling does not keep an observer on
+ * every text change.
  */
 export function watchForUpstreamBuild(doc: Document = document): boolean {
   const replace = () => {
@@ -160,15 +168,22 @@ export function watchForUpstreamBuild(doc: Document = document): boolean {
     return true;
   };
   if (replace()) return true;
-  const observer = new MutationObserver(() => {
-    replace();
+  const root = doc.documentElement;
+  if (!root) return false;
+  const watch: {
+    observer?: MutationObserver;
+    timer?: ReturnType<typeof setTimeout>;
+  } = {};
+  const stop = () => {
+    watch.observer?.disconnect();
+    watch.observer = undefined;
+    clearTimeout(watch.timer);
+  };
+  watch.observer = new MutationObserver(() => {
+    if (replace()) stop();
   });
-  observer.observe(doc.documentElement, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
-  });
+  watch.timer = setTimeout(stop, UPSTREAM_WATCH_MS);
+  watch.observer.observe(root, { childList: true, subtree: true });
   return false;
 }
 

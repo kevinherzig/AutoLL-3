@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { ak, ep, hs, mk } from '@/__fixtures__/ll';
-import { click, fireEvent, render, screen, see } from '@/testing';
+import { act, click, fireEvent, render, screen, see } from '@/testing';
 
 import Select from './Select';
 
@@ -36,6 +36,13 @@ function Selector({
   );
 }
 
+/** The sheet ignores the tap that opened it until the next turn. */
+async function armSheet() {
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+}
+
 describe('Select', () => {
   it('only shows icon in button', async () => {
     render(<Selector options={parkOptions} defaultValue={hs.id} />);
@@ -63,6 +70,7 @@ describe('Select', () => {
         .map(input => (input as HTMLInputElement).checked)
     ).toEqual([false, true, false, false]);
     let shade = screen.getByTestId('shade');
+    await armSheet();
     click(shade);
     expect(shade).not.toBeInTheDocument();
 
@@ -76,6 +84,7 @@ describe('Select', () => {
 
     click(btn);
     shade = screen.getByTestId('shade');
+    await armSheet();
     fireEvent.focus(see('Unrelated Button'));
     expect(shade).not.toBeInTheDocument();
   });

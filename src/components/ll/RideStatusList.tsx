@@ -19,36 +19,41 @@ export default function RideStatusList({ rows }: { rows: RideStatusRow[] }) {
   if (rows.length === 0) return null;
   return (
     <ul
-      className="mt-3 divide-y divide-gray-200 border-y border-gray-200 text-sm"
+      className="mt-2 list-none text-sm leading-tight"
       aria-label="Rides being watched"
     >
       {rows.map(row => (
-        <li key={row.experienceId} className="py-1.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="min-w-0 truncate font-semibold">
+        <li
+          key={row.experienceId}
+          className="border-t border-gray-200 py-1 leading-tight"
+        >
+          <div className="flex items-baseline justify-between gap-2 leading-tight">
+            <span className="min-w-0 font-semibold leading-tight">
               {row.name}
               {row.ill && (
-                <span className="ml-1 text-xs font-normal text-gray-500">
+                <span className="ml-1 font-normal text-gray-500">
                   Single LL
                 </span>
               )}
             </span>
             {row.at && (
-              <Time time={row.at} className="shrink-0 text-xs text-gray-500" />
+              <Time time={row.at} className="shrink-0 text-gray-500" />
             )}
           </div>
-          <p className={`break-words ${LEVEL_CLASS[row.level]}`}>
+          <p
+            className={`m-0 mt-0.5 break-words leading-tight ${LEVEL_CLASS[row.level]}`}
+          >
             {row.message}
           </p>
           {row.bookedIll && !row.message.startsWith('Booked ·') && (
-            <p className="text-xs text-gray-600">
+            <p className="m-0 mt-0.5 leading-tight text-gray-600">
               Booked · watching for better
             </p>
           )}
           {row.ill &&
             (row.message.startsWith('Single LL available') ||
               row.message.startsWith('Better Single LL')) && (
-              <p>
+              <p className="m-0 mt-0.5 leading-tight">
                 <a
                   className="underline"
                   href={DISNEY_APP_URL}
@@ -62,7 +67,7 @@ export default function RideStatusList({ rows }: { rows: RideStatusRow[] }) {
                 )}
               </p>
             )}
-          <p className="text-xs text-gray-500">
+          <p className="m-0 mt-0.5 leading-tight text-gray-500">
             {row.held && (
               <>
                 Holding <Time time={row.held.start} />

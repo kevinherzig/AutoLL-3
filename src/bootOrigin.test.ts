@@ -4,11 +4,13 @@ import { APP_SLUG } from './appIdentity';
 import {
   FORK_BASE,
   UPSTREAM_BOOT_REV,
+  UPSTREAM_WATCH_MS,
   ensureForkBoot,
   isForeignBoot,
   isUpstreamBuildLabel,
   isUpstreamDocument,
   purgeForeignBoot,
+  watchForUpstreamBuild,
 } from './bootOrigin';
 
 const { bookmarkletBody, bookmarkletCall } = createRequire(__filename)(
@@ -78,6 +80,9 @@ describe('bookmarklet', () => {
     expect(call).not.toContain('d.write(');
     expect(call).not.toContain('d.close()');
     expect(call).not.toContain('mbs1234.github.io');
+    expect(call).toContain('viewport-fit=cover');
+    expect(call).not.toContain('attributes:');
+    expect(call).toContain('disconnect');
     expect(call).not.toContain('</script>');
     expect(() => new Function(call)).not.toThrow();
   });
@@ -119,5 +124,26 @@ describe('upstream boot', () => {
     expect(doc.querySelector('script')?.getAttribute('src')).toContain(
       `${FORK_BASE}bg1.js`
     );
+  });
+
+  it('watches child lists only, and stops after the boot window', () => {
+    jest.useFakeTimers();
+    const doc = document.implementation.createHTMLDocument('fork');
+    doc.title = 'AutoLL-3K';
+    const observe = jest.spyOn(MutationObserver.prototype, 'observe');
+    const disconnect = jest.spyOn(MutationObserver.prototype, 'disconnect');
+    try {
+      expect(watchForUpstreamBuild(doc)).toBe(false);
+      expect(observe).toHaveBeenCalledWith(doc.documentElement, {
+        childList: true,
+        subtree: true,
+      });
+      jest.advanceTimersByTime(UPSTREAM_WATCH_MS);
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      observe.mockRestore();
+      disconnect.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });

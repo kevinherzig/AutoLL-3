@@ -1,6 +1,7 @@
 import { use, useLayoutEffect } from 'react';
 
 import TabsContext from '@/contexts/TabContext';
+import useScreenState from '@/hooks/useScreenState';
 
 import Screen, { ScreenProps } from './Screen';
 import TabButton from './TabButton';
@@ -14,15 +15,20 @@ export default function Tab({
   ref,
 }: ScreenProps) {
   const { tabs, scrollPos, footer } = use(TabsContext);
+  const { isActiveScreen } = useScreenState();
 
+  // The document scrolls, so each tab keeps its own window offset. A hidden
+  // screen must not listen: it would record the screen on top as its own.
   useLayoutEffect(() => {
-    const elem = ref?.current;
-    if (!elem) return;
-    elem.scroll(0, scrollPos.get());
-    const updateScrollPos = () => scrollPos.set(elem.scrollTop);
-    elem.addEventListener('scroll', updateScrollPos);
-    return () => elem.removeEventListener('scroll', updateScrollPos);
-  }, [scrollPos, ref]);
+    if (!isActiveScreen) return;
+    window.scrollTo(0, scrollPos.get());
+    const updateScrollPos = () => scrollPos.set(window.scrollY);
+    window.addEventListener('scroll', updateScrollPos, { passive: true });
+    return () => {
+      scrollPos.set(window.scrollY);
+      window.removeEventListener('scroll', updateScrollPos);
+    };
+  }, [scrollPos, isActiveScreen]);
 
   return (
     <Screen

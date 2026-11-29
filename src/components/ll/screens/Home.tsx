@@ -81,7 +81,7 @@ const Home = Object.assign(
     }, [isActiveScreen, refreshExperiences, refreshPlans]);
 
     useEffect(() => {
-      if (rebooking.current) ref.current?.scroll(0, 0);
+      if (rebooking.current) window.scrollTo(0, 0);
     }, [rebooking]);
 
     return (

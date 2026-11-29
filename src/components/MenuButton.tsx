@@ -68,16 +68,26 @@ export default function MenuButton<K, V>(props: MenuButtonProps<K, V>) {
 
   useEffect(() => {
     if (!showingList) return;
-    const sel = selectedInput();
-    sel?.closest('li')?.scrollIntoView({ block: 'center' });
-    sel?.focus();
-    const onFocus = (event: FocusEvent) => {
-      if (!menuContainerRef.current?.contains(event.target as Element)) {
-        showList(false);
-      }
+    // The opening tap also moves focus. Attaching immediately closed the menu
+    // on that same tap once the page had been busy long enough for the events
+    // to land out of order.
+    let detach = () => {};
+    const id = setTimeout(() => {
+      const sel = selectedInput();
+      sel?.closest('li')?.scrollIntoView({ block: 'center' });
+      sel?.focus();
+      const onFocus = (event: FocusEvent) => {
+        if (!menuContainerRef.current?.contains(event.target as Element)) {
+          showList(false);
+        }
+      };
+      addEventListener('focusin', onFocus);
+      detach = () => removeEventListener('focusin', onFocus);
+    }, 0);
+    return () => {
+      clearTimeout(id);
+      detach();
     };
-    addEventListener('focusin', onFocus);
-    return () => removeEventListener('focusin', onFocus);
   }, [showingList]);
 
   const changeValue = () => {

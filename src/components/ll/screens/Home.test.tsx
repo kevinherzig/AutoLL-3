@@ -30,6 +30,7 @@ jest.spyOn(liveData, 'shows').mockResolvedValue({});
 
 beforeEach(() => {
   kvdb.clear();
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
 
 describe('Home', () => {
@@ -58,12 +59,13 @@ describe('Home', () => {
 
     click('Plans');
     click(booking.name);
-    jest.spyOn(Element.prototype, 'scroll');
     await see.screen('Your Lightning Lane');
+    const scrollTo = jest.mocked(window.scrollTo);
+    const scrolled = scrollTo.mock.calls.length;
     click('Modify');
     await see.screen('LL');
     expect(see(hs.name)).toBeEnabled();
-    expect(Element.prototype.scroll).toHaveBeenCalledTimes(2);
+    expect(scrollTo.mock.calls.length).toBeGreaterThan(scrolled);
 
     click('Plans');
     click(booking.name);

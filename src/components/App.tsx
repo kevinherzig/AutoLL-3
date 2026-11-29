@@ -22,10 +22,6 @@ export const NEWS_VERSION = 0;
 /** Where anyone who ran the bookmarklet on a page it cannot use is sent. */
 const START_PAGE = `${PAGES_BASE}/start.html`;
 
-function disableDoubleTapZoom() {
-  document.body.addEventListener('click', () => null);
-}
-
 export default function App() {
   const [resort, setResort] = useState<Resort>();
   const [content, setContent] = useState(<div />);
@@ -46,7 +42,6 @@ export default function App() {
   const initialLoginRequired = useRef(loginRequired);
 
   useEffect(() => {
-    disableDoubleTapZoom();
     authStore.onUnauthorized = () => {
       setLoginReason('expired');
       requireLogin(true);

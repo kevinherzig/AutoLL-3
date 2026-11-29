@@ -22,15 +22,15 @@ export default function AutopilotStatus({
   onRestart: () => void;
 }) {
   return (
-    <div className="mt-3 text-sm">
-      <div>
+    <div className="mt-2 space-y-0.5 text-sm leading-tight">
+      <div className="leading-tight">
         <span className="font-semibold">Status:</span> {modeText(status)}
         {status.polls > 0 && (
           <span className="text-gray-500"> ({status.polls} checks)</span>
         )}
       </div>
       {status.target && (
-        <div>
+        <div className="leading-tight">
           <span className="font-semibold">Next drop:</span>{' '}
           <Time time={status.target} />
           {typeof status.secondsToTarget === 'number' &&
@@ -50,13 +50,13 @@ export default function AutopilotStatus({
         status.mode !== 'stopped' &&
         status.mode !== 'waiting' &&
         status.lastCycleMs !== undefined && (
-          <div className="text-gray-500">
+          <div className="leading-tight text-gray-500">
             <span className="font-semibold">Local timing:</span> last cycle{' '}
             {status.lastCycleMs} ms, average {status.averageCycleMs} ms
           </div>
         )}
       {status.refillWindow && !status.target && (
-        <div>
+        <div className="leading-tight">
           <span className="font-semibold">Refill window:</span>{' '}
           <Time time={status.refillWindow.start} />
           &ndash;
@@ -67,7 +67,7 @@ export default function AutopilotStatus({
           answer: still on, still armed, and back by itself. Saying when is
           what stops the wait reading as the engine having died. */}
       {status.mode === 'waiting' && status.waitUntil !== undefined && (
-        <p className="mt-2 font-semibold text-amber-800">
+        <p className="m-0 mt-1 font-semibold leading-tight text-amber-800">
           Disney asked Autopilot to slow down, so it is waiting until{' '}
           <Time time={syncedParkTimeAt(status.waitUntil)} />. It is still on and
           still armed, and carries on by itself then.
@@ -81,7 +81,7 @@ export default function AutopilotStatus({
           the screen, which is precisely the question asked when Autopilot
           "seems slow". */}
       {status.mode !== 'stopped' && status.consecutiveFailures > 0 && (
-        <p className="mt-2 text-amber-800">
+        <p className="m-0 mt-1 leading-tight text-amber-800">
           <span className="font-semibold">
             {status.consecutiveFailures} failed{' '}
             {status.consecutiveFailures === 1 ? 'check' : 'checks'} in a row
@@ -116,8 +116,10 @@ function StoppedLine({
 }) {
   return (
     <>
-      <p className="mt-2 font-semibold text-red-700">{whyStopped(status)}</p>
-      <Button type="small" className="mt-2" onClick={onRestart}>
+      <p className="m-0 mt-1 font-semibold leading-tight text-red-700">
+        {whyStopped(status)}
+      </p>
+      <Button type="small" className="mt-1" onClick={onRestart}>
         Restart autopilot
       </Button>
     </>

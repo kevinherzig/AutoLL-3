@@ -14,7 +14,7 @@ export default function Refreshing() {
     <div
       role="status"
       aria-label="Refreshing…"
-      className="pointer-events-none fixed inset-x-0 top-0 z-10 h-1 animate-pulse bg-white/80"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[25] h-1 animate-pulse bg-white/80"
     />
   );
 }

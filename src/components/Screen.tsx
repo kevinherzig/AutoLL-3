@@ -31,13 +31,20 @@ export default function Screen({
 
   return (
     <ThemeContext value={theme}>
-      <div className="fixed inset-0 flex flex-col">
+      <div className="min-h-dvh">
         <HeaderBar title={title} buttons={buttons} subhead={subhead} />
-        <div ref={ref} className="relative flex-1 overflow-auto px-3 pb-5">
+        <div
+          ref={ref}
+          className={`relative px-3 ${
+            footer ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom))]' : 'pb-5'
+          }`}
+        >
           {children}
         </div>
         {footer && (
-          <div className={`relative ${theme.bg} text-white font-semibold`}>
+          <div
+            className={`fixed inset-x-0 bottom-0 z-30 ${theme.bg} pb-[env(safe-area-inset-bottom)] text-white font-semibold`}
+          >
             {footer}
           </div>
         )}

@@ -62,8 +62,8 @@ export default function MultiPassList({ ref }: HomeTabProps) {
   const firstUpdate = useRef(true);
 
   useEffect(() => {
-    if (!firstUpdate.current) ref.current?.scroll(0, 0);
-  }, [sortType, ref]);
+    if (!firstUpdate.current) window.scrollTo(0, 0);
+  }, [sortType]);
 
   useEffect(() => {
     firstUpdate.current = false;

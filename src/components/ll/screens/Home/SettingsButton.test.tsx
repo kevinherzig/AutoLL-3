@@ -104,12 +104,15 @@ describe('SettingsButton', () => {
 
   // The failure a backup guards against is forgetting to make one, so the menu
   // says how long it has been every time it opens.
-  it('says when the last backup was', () => {
+  it('says when the last backup was', async () => {
     render(<SettingsButton />);
     fireEvent.click(screen.getByTitle('Settings Menu'));
     expect(screen.getByLabelText('Last backup')).toHaveTextContent(
       'Last backup: never'
     );
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
     fireEvent.click(screen.getByTestId('shade'));
     recordBackup(new Date());
     fireEvent.click(screen.getByTitle('Settings Menu'));
