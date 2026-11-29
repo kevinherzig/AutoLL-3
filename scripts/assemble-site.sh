@@ -148,6 +148,11 @@ echo "sensor-data.js unchanged ($actual)"
 # The drag button is not in the AutoLL-2 overlay. Patch it on after branding
 # so a rebuild keeps it, and so its href is filled by the page's own script.
 node scripts/patch-setup-page.mjs
+if grep -q 'document.open()' dist/autoloader.user.js ||
+  grep -q 'document.write(' dist/autoloader.user.js; then
+  echo "autoloader.user.js still opens the document" >&2
+  exit 1
+fi
 
 for f in docs/user-guide.html docs/user-guide; do
   if [ ! -e "$f" ]; then

@@ -5,7 +5,7 @@
  * this runs. The button's href is not written here: the page's own script,
  * the one that fills `.bm-code`, sets it from the same string.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const { bookmarkletBody } = createRequire(import.meta.url)(
@@ -129,3 +129,50 @@ html = html
 
 writeFileSync(path, html);
 console.log('setup page: drag button shares the .bm-code bookmarklet');
+
+// The overlaid userscript still document.open()s. On iPhone Safari that blanks
+// the page, and document.close() in the bundle then finishes upstream's stream.
+const autoPath = 'dist/autoloader.user.js';
+if (existsSync(autoPath)) {
+  const auto = readFileSync(autoPath, 'utf8');
+  const origin = auto.match(/const bg1Url = '(https:\/\/[^']+)'/)?.[1];
+  const headerEnd = auto.indexOf("'use strict'");
+  if (!origin || headerEnd < 0) {
+    console.error(`${autoPath} has no origin to keep`);
+    process.exit(1);
+  }
+  const header = auto.slice(0, headerEnd);
+  writeFileSync(
+    autoPath,
+    `${header}'use strict';
+
+const bg1Url = '${origin}';
+if (window.location.href === bg1Url + 'start.html') {
+  document.body.classList.add('autoload');
+} else {
+  try {
+    document.open = function () { return document; };
+    document.write = function () {};
+    document.writeln = function () {};
+    document.close = function () {};
+  } catch (e) {}
+  const html = document.documentElement;
+  while (html.firstChild) html.removeChild(html.firstChild);
+  const head = document.createElement('head');
+  const body = document.createElement('body');
+  html.appendChild(head);
+  html.appendChild(body);
+  const v = Date.now();
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = bg1Url + 'bg1.css?v=' + v;
+  head.appendChild(link);
+  const script = document.createElement('script');
+  script.type = 'module';
+  script.src = bg1Url + 'bg1.js?v=' + v;
+  head.appendChild(script);
+}
+`
+  );
+  console.log('autoloader rebuilds the page without document.open');
+}
