@@ -1,7 +1,7 @@
 import type { RequestControl } from '@/api/client';
 import { Booking, LLMP, isLLMP, typelessId } from '@/api/itinerary';
 import { Guest, Guests, Offer, OfferError, OfferExperience } from '@/api/ll';
-import { ParkTime, parkDate } from '@/datetime';
+import { ParkTime, formatTime, parkDate } from '@/datetime';
 
 import {
   AutoBookLedger,
@@ -63,6 +63,7 @@ export type ModifySkipReason =
   | 'not-an-improvement'
   | 'offer-outside-window'
   | 'offer-not-an-improvement'
+  | 'no-time-in-window'
   | 'ambiguous-existing-booking'
   | 'already-attempted'
   | 'no-eligible-guests'
@@ -190,6 +191,125 @@ export function improvementMinutes(
   return (+current - +candidate) / 60;
 }
 
+/** A return window the user named, on either side or both. */
+export function hasWindow(target: {
+  after?: ParkTime;
+  before?: ParkTime;
+}): boolean {
+  return !!(target.after || target.before);
+}
+
+/**
+ * The bar for a move that is already inside the window, or has no window.
+ *
+ * A named window is a time the user asked for, so once the pass sits inside
+ * it the bar is one minute, the same as a search that named a slot. Without
+ * a window the unattended thirty minutes still applies. An explicit bar on
+ * the target wins either way, still clamped by `improvementBar`.
+ */
+export function modifyBar(target: {
+  after?: ParkTime;
+  before?: ParkTime;
+  minImprovementMinutes?: number;
+}): number {
+  if (hasWindow(target) && target.minImprovementMinutes === undefined) {
+    return MIN_TARGETED_IMPROVEMENT_MINUTES;
+  }
+  return improvementBar(target);
+}
+
+/**
+ * Whether trading `held` for `candidate` is the move this target asked for.
+ *
+ * Outside the window, landing inside is the improvement, whichever direction
+ * that is: a 9:00 return is not "better" than 4:00 when the window is
+ * 4:00–6:00. Inside the window, or with no window at all, only an earlier
+ * time that clears the bar counts, and a time outside the window never does.
+ */
+export function moveIsWanted(
+  target: WatchTarget,
+  held: ParkTime,
+  candidate: ParkTime,
+  bar = modifyBar(target)
+): boolean {
+  if (!inWindow(candidate, target)) return false;
+  if (hasWindow(target) && !inWindow(held, target)) return true;
+  return improvementMinutes(held, candidate) >= bar;
+}
+
+/** "4:00 PM–6:00 PM", or the one bound the user set. */
+export function windowLabel(target: {
+  after?: ParkTime;
+  before?: ParkTime;
+}): string | undefined {
+  if (target.after && target.before) {
+    return `${formatTime(target.after)}–${formatTime(target.before)}`;
+  }
+  if (target.after) return `after ${formatTime(target.after)}`;
+  if (target.before) return `before ${formatTime(target.before)}`;
+  return undefined;
+}
+
+export type ModifyPlan =
+  | { action: 'ask'; time: ParkTime; entering: boolean }
+  | {
+      action: 'skip';
+      reason:
+        | 'no-time-in-window'
+        | 'not-an-improvement'
+        | 'offer-outside-window';
+    };
+
+/**
+ * What to ask Disney for, before an offer is spent.
+ *
+ * The tipboard's earliest time is often before a later window. Asking for
+ * that time would book outside the window, so the request names the window's
+ * start instead, and Disney's offer is the earliest return it will give from
+ * there. When the earliest advertised time is already inside, that time is
+ * the one to ask for. When nothing advertised can sit in the window, there
+ * is nothing to ask.
+ */
+export function planModify(
+  target: WatchTarget,
+  held: ParkTime,
+  advertised: ParkTime,
+  bar = modifyBar(target)
+): ModifyPlan {
+  if (!hasWindow(target)) {
+    if (!inWindow(advertised, target)) {
+      return { action: 'skip', reason: 'offer-outside-window' };
+    }
+    if (improvementMinutes(held, advertised) < bar) {
+      return { action: 'skip', reason: 'not-an-improvement' };
+    }
+    return { action: 'ask', time: advertised, entering: false };
+  }
+  const outside = !inWindow(held, target);
+  if (outside) {
+    if (inWindow(advertised, target)) {
+      return { action: 'ask', time: advertised, entering: true };
+    }
+    if (
+      target.after &&
+      +advertised < +target.after &&
+      (!target.before || +target.after <= +target.before)
+    ) {
+      return { action: 'ask', time: target.after, entering: true };
+    }
+    return { action: 'skip', reason: 'no-time-in-window' };
+  }
+  if (
+    !inWindow(advertised, target) ||
+    improvementMinutes(held, advertised) < bar
+  ) {
+    return inWindow(advertised, target)
+      ? { action: 'skip', reason: 'not-an-improvement' }
+      : { action: 'skip', reason: 'no-time-in-window' };
+  }
+  return { action: 'ask', time: advertised, entering: false };
+}
+
 /**
  * Whether an advertised time is worth trying to modify to, before spending
  * any request.
@@ -199,7 +319,7 @@ export function shouldModify(
   existing: LLMP | undefined,
   candidateTime: ParkTime,
   ledger: Pick<AutoBookLedger, 'hasAttempted'>,
-  minImprovementMinutes = improvementBar(target)
+  minImprovementMinutes = modifyBar(target)
 ): { ok: true; existing: LLMP } | { ok: false; reason: ModifySkipReason } {
   // bookThenMove implies moving.
   if (!target.autoModify && !target.bookThenMove) {
@@ -216,8 +336,12 @@ export function shouldModify(
     return { ok: false, reason: 'offer-outside-window' };
   }
   if (
-    improvementMinutes(existing.start.time, candidateTime) <
-    minImprovementMinutes
+    !moveIsWanted(
+      target,
+      existing.start.time,
+      candidateTime,
+      minImprovementMinutes
+    )
   ) {
     return { ok: false, reason: 'not-an-improvement' };
   }
@@ -408,7 +532,7 @@ export async function attemptAutoModify(
     stillWanted,
     guests,
     ledger,
-    minImprovementMinutes = improvementBar(target),
+    minImprovementMinutes = modifyBar(target),
     clashes,
     partyIsAcceptable,
     onCommitting,
@@ -452,8 +576,9 @@ export async function attemptAutoModify(
     if (!inWindow(to, target)) {
       return { status: 'skipped', reason: 'offer-outside-window' };
     }
-    // Never trade down. This is the whole point of re-checking.
-    if (improvementMinutes(from, to) < minImprovementMinutes) {
+    // Inside the window, never trade to a later time. Outside it, a later
+    // time that lands in the window is the move that was asked for.
+    if (!moveIsWanted(target, from, to, minImprovementMinutes)) {
       return { status: 'skipped', reason: 'offer-not-an-improvement' };
     }
     // An earlier time that lands on top of dinner is not an improvement.

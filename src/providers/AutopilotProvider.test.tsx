@@ -1149,6 +1149,28 @@ describe('AutopilotProvider auto-move', () => {
     });
   });
 
+  it('asks Disney for the start of a later window', async () => {
+    saveWatchList([
+      {
+        experienceId: BZ,
+        autoModify: true,
+        after: new ParkTime(16),
+        before: new ParkTime(18),
+      },
+    ]);
+    const { book, offerOptions } = setupBooking({
+      offerHour: 16,
+      offerMinute: 10,
+      experiences: [available(BZ, new ParkTime(9))],
+      plans: [heldAt(9)],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    expect(offerOptions[0]).toMatchObject({
+      targetTime: new ParkTime(16),
+    });
+  });
+
   it('moves an existing reservation to a much better time', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     const { book, offerOptions } = setupBooking({
@@ -4521,16 +4543,22 @@ describe('AutopilotProvider across booking dates', () => {
     });
     await enable();
     await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
-    expect(offerOptions[0]).toEqual({
-      booking: expect.objectContaining({ id: 'ent-1' }),
-    });
+    expect(offerOptions[0]).toEqual(
+      expect.objectContaining({
+        booking: expect.objectContaining({ id: 'ent-1' }),
+      })
+    );
+    expect(offerOptions[0]).not.toHaveProperty('date');
 
     await act(async () => setBookingDate(TOMORROW));
     await runTicks(2);
     expect(book).toHaveBeenCalledTimes(2);
-    expect(offerOptions[1]).toEqual({
-      booking: expect.objectContaining({ id: 'ent-2' }),
-    });
+    expect(offerOptions[1]).toEqual(
+      expect.objectContaining({
+        booking: expect.objectContaining({ id: 'ent-2' }),
+      })
+    );
+    expect(offerOptions[1]).not.toHaveProperty('date');
   });
 
   // The release path itself, on one date. The settle loop swept `book` locks

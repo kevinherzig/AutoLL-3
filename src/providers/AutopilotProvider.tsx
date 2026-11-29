@@ -36,7 +36,9 @@ import {
   attemptAutoModify,
   findExistingLL,
   findPartyLL,
+  planModify,
   shouldModify,
+  windowLabel,
 } from '@/autopilot/automodify';
 import {
   MAX_HELD_MP,
@@ -1570,6 +1572,25 @@ export default function AutopilotProvider({
         }
         if (kind === 'modify' && !wantsModify) continue;
         if (kind === 'book' && !wantsBook) continue;
+        // A held return outside the window is not "already better". Ask for
+        // the earliest time that can land inside it, or say there isn't one.
+        const modifyPlan =
+          kind === 'modify' && existing
+            ? planModify(target, existing.start.time, hit.returnTime)
+            : undefined;
+        if (modifyPlan?.action === 'skip') {
+          bumpSkip(
+            modifyPlan.reason,
+            experience.name,
+            experience.id,
+            modifyPlan.reason === 'no-time-in-window'
+              ? windowLabel(target)
+              : undefined
+          );
+          continue;
+        }
+        const candidateTime =
+          modifyPlan?.action === 'ask' ? modifyPlan.time : hit.returnTime;
 
         // The window gates acting, not alerting: `matchWatchList` reports every
         // available match and flags it, so an out-of-window time is still worth
@@ -1587,7 +1608,7 @@ export default function AutopilotProvider({
         if (
           (partyIds.length || existing) &&
           kind !== 'swap' &&
-          clashes(hit.returnTime, undefined, existing)
+          clashes(candidateTime, undefined, existing)
         ) {
           bumpSkip('overlaps-plans', experience.name, experience.id);
           continue;
@@ -1729,7 +1750,7 @@ export default function AutopilotProvider({
           // that the target still exists and is unpaused was too weak: turning
           // Auto-book off, or narrowing the return-time window, leaves it
           // present and unpaused while the action it authorised is gone.
-          if (!stillWantsAction(experience.id, kind, hit.returnTime)) continue;
+          if (!stillWantsAction(experience.id, kind, candidateTime)) continue;
           // A Lightning Lane for part of the group is often worse than none: it
           // splits the party and spends the slot. Opt-in, since booking by hand
           // in bg1 or Disney's app books for whoever is eligible.
@@ -1796,7 +1817,7 @@ export default function AutopilotProvider({
                   ? shouldModify(
                       target,
                       offerBooking,
-                      hit.returnTime,
+                      candidateTime,
                       ledgerRef.current
                     )
                   : shouldAttempt(hit.target, ledgerRef.current)
@@ -1815,7 +1836,7 @@ export default function AutopilotProvider({
               {
                 status: 'dry-run',
                 kind,
-                returnTime: hit.returnTime,
+                returnTime: candidateTime,
               },
               experience.id
             );
@@ -2056,14 +2077,25 @@ export default function AutopilotProvider({
               stillWanted: offerTime => stillAuthorized('swap', offerTime),
             });
           } else if (existing) {
+            if (modifyPlan?.action === 'ask' && modifyPlan.entering) {
+              const label = windowLabel(target);
+              if (label) {
+                noteRide(
+                  experience.id,
+                  experience.name,
+                  `Moving into your ${label} window`,
+                  'info'
+                );
+              }
+            }
             outcome = await attemptAutoModify(
               target,
               experience,
               offerBooking,
-              hit.returnTime,
+              candidateTime,
               {
                 createModifyOffer: (exp, g, booking) =>
-                  ll.offer(exp, g, { booking }),
+                  ll.offer(exp, g, { booking, targetTime: candidateTime }),
                 book: (offer, control) =>
                   ll.book(offer, movedGuests(offer), control),
                 guests,

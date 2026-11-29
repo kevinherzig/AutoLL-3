@@ -25,6 +25,7 @@ export const SKIP_TEXT: Record<string, string> = {
   'unresolved-change':
     'its last change has no definite result; check Disney Plans',
   'outside-window': 'the advertised time was outside the window',
+  'no-time-in-window': 'no time in your window yet',
   'overlaps-plans': 'it clashed with something already booked',
   'not-modifiable': 'Disney marked the reservation unmodifiable',
   'no-longer-wanted': 'you changed the plan while the request was in flight',

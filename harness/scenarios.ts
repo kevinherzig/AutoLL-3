@@ -398,6 +398,60 @@ export const SCENARIOS: Scenario[] = [
     screen: 'configure',
   },
   {
+    id: 'window-move',
+    title: 'Move into a later window',
+    blurb:
+      'Space Mountain is held at 9:00 and the return window is 4:00–6:00 PM. Today says it is moving into that window. The window is set on Configure, Return between.',
+    script: DEFAULT_SCRIPT,
+    plans: () => sortPlans([llmp(IDS.spaceMountain, new ParkTime(9))]),
+    seed: () => {
+      seedCommon();
+      saveWatchList([
+        {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          parkId: mk.id,
+          date: parkDate(),
+          autoModify: true,
+          after: new ParkTime(16),
+          before: new ParkTime(18),
+          rank: 1,
+        },
+      ]);
+    },
+    autopilot: (() => {
+      const plan = [
+        {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          parkId: mk.id,
+          date: parkDate(),
+          autoModify: true,
+          after: new ParkTime(16),
+          before: new ParkTime(18),
+          rank: 1,
+        },
+      ];
+      return {
+        ...running,
+        targets: plan,
+        targetsHere: plan,
+        isWatched: (id: string) => plan.some(item => item.experienceId === id),
+        status: { ...idle, mode: 'approach' as const, polls: 2 },
+        rideChecks: {
+          [IDS.spaceMountain]: {
+            experienceId: IDS.spaceMountain,
+            name: nameOf(IDS.spaceMountain),
+            at: new ParkTime(9, 5),
+            message: 'Moving into your 4:00 PM–6:00 PM window',
+            level: 'info' as const,
+            checks: 2,
+          },
+        },
+      };
+    })(),
+  },
+  {
     id: 'original-booking',
     title: 'A never-modified booking still says who was ineligible',
     blurb:
