@@ -395,7 +395,7 @@ export default function PocketShield({
             ) : (
               <div className="text-3xl font-bold">{modeText({ mode })}</div>
             )}
-            <div className="mt-2 text-sm text-gray-300">
+            <div className="mt-1 text-sm text-gray-200">
               {armed} armed
               {autopilot?.dryRun ? ' · Dry run' : ''} ·{' '}
               {autopilot?.bookedCount ?? 0} booked today

@@ -210,6 +210,40 @@ export function rideRows({
   });
 }
 
+const BOOKED_STATUS = 'Booked · watching for better';
+
+/** "7:15 PM–8:15 PM" when both ends share a period, otherwise both times. */
+function holdingRange(held: { start: ParkTime; end?: ParkTime }): string {
+  const start = formatTime(String(held.start));
+  if (!held.end) return `holding ${start}`;
+  const end = formatTime(String(held.end));
+  const [startClock, startPeriod] = start.split(' ');
+  const [endClock, endPeriod] = end.split(' ');
+  if (startPeriod && startPeriod === endPeriod) {
+    return `holding ${startClock}–${endClock} ${endPeriod}`;
+  }
+  return `holding ${start}–${end}`;
+}
+
+/**
+ * Status and hold on one line. A second line that only repeats the status
+ * is left off.
+ */
+export function pocketStatusLine(row: RideStatusRow): string {
+  const message = row.message.trim();
+  const parts: string[] = [];
+  if (message) parts.push(message);
+  if (row.held) parts.push(holdingRange(row.held));
+  if (row.bookedIll && !message.startsWith(BOOKED_STATUS)) {
+    parts.push(BOOKED_STATUS);
+  }
+  if (row.ill && !row.bookedIll && !message.includes('Single LL')) {
+    parts.push('Single LL · alert only');
+  }
+  if (row.paused && message !== 'Paused') parts.push('Paused');
+  return parts.join(' · ');
+}
+
 /** Park day of a held Lightning Lane, for callers that filter first. */
 export function heldOn(bookings: LLMP[], date: string): LLMP[] {
   return bookings.filter(booking => parkDate(booking.start) === date);

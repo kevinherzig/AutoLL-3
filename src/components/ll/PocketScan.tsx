@@ -7,7 +7,11 @@ import {
   recentPushback,
   subscribePushback,
 } from '@/autopilot/pushback';
-import { rideRows, statusListOrder } from '@/autopilot/rideStatus';
+import {
+  pocketStatusLine,
+  rideRows,
+  statusListOrder,
+} from '@/autopilot/rideStatus';
 import { syncedParkTimeAt } from '@/autopilot/schedule';
 import { modeText } from '@/autopilot/status';
 import { WatchTarget } from '@/autopilot/watchlist';
@@ -16,10 +20,14 @@ import { AutopilotState } from '@/contexts/AutopilotContext';
 import BookingDateContext from '@/contexts/BookingDateContext';
 import ParkContext from '@/contexts/ParkContext';
 import PlansContext from '@/contexts/PlansContext';
-import { ParkTime, formatDate, parkDate } from '@/datetime';
+import { ParkTime, formatDate, formatTime, parkDate } from '@/datetime';
 
-/** About five rides fit a 360px-wide phone without scrolling. */
-export const POCKET_RIDE_LIMIT = 5;
+/**
+ * How many rides the pocket list will show before "+ N more".
+ *
+ * A compact row is about 50px, so twelve fit an iPhone above the footer.
+ */
+export const POCKET_RIDE_LIMIT = 12;
 
 function phaseLabel(status: AutopilotState['status']): string {
   const words = modeText(status);
@@ -104,12 +112,14 @@ export default function PocketScan({
     <div className="w-full max-w-sm text-left" data-testid="pocket-scan">
       <div className="text-center">
         {!compact && (
-          <div className="text-3xl font-bold leading-tight">
+          <div className="text-xl font-bold leading-none">
             {phaseLabel(status)}
           </div>
         )}
-        {where && <p className="mt-1 text-base text-gray-300">{where}</p>}
-        <p className="mt-1 text-sm text-gray-400">
+        {where && (
+          <p className="mt-0.5 text-sm leading-tight text-gray-200">{where}</p>
+        )}
+        <p className="mt-0.5 text-sm leading-tight text-gray-300">
           {last ? (
             <>
               Last check <Time time={last} />
@@ -141,51 +151,25 @@ export default function PocketScan({
         </p>
       )}
       {shown.length > 0 && (
-        <ul className="mt-3 space-y-1.5" aria-label="Rides being watched">
+        <ul className="mt-2 list-none" aria-label="Rides being watched">
           {shown.map(row => (
             <li
               key={row.experienceId}
-              className="border-t border-white/15 pt-1"
+              className="border-t border-white/15 py-2 leading-none"
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-lg font-semibold leading-tight">
+              <div className="flex items-start justify-between gap-2">
+                <span className="min-w-0 flex-1 break-words text-base font-semibold leading-tight line-clamp-2">
                   {row.name}
                 </span>
                 {row.at && (
-                  <Time
-                    time={row.at}
-                    className="shrink-0 text-sm font-normal text-gray-400"
-                  />
+                  <span className="shrink-0 text-sm leading-tight text-gray-200">
+                    {formatTime(String(row.at))}
+                  </span>
                 )}
               </div>
-              <p className="line-clamp-2 text-base leading-snug text-gray-200">
-                {row.message}
+              <p className="m-0 text-sm leading-tight text-gray-100 line-clamp-2">
+                {pocketStatusLine(row)}
               </p>
-              {row.held && (
-                <p className="truncate text-sm text-gray-400">
-                  Holding <Time time={row.held.start} />
-                  {row.held.end && (
-                    <>
-                      –
-                      <Time time={row.held.end} />
-                    </>
-                  )}
-                </p>
-              )}
-              {row.bookedIll ? (
-                <p className="text-sm text-gray-400">
-                  Booked · watching for better
-                </p>
-              ) : (
-                row.ill && (
-                  <p className="text-sm text-gray-400">
-                    Single LL · alert only
-                  </p>
-                )
-              )}
-              {row.paused && row.message !== 'Paused' && (
-                <p className="text-sm text-gray-500">Paused</p>
-              )}
             </li>
           ))}
         </ul>

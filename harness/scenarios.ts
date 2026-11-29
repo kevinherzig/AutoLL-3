@@ -17,6 +17,7 @@ import {
   IDS,
   Script,
   ak,
+  ep,
   hs,
   inMinutes,
   llmp,
@@ -93,6 +94,52 @@ function seedCommon() {
 }
 
 const armed = dayPlan();
+
+const watchingRides: [string, string, boolean][] = [
+  ['411499845', 'Booked · watching for better', true],
+  ['412577054', 'No availability', false],
+  ['80010199', 'No availability', false],
+  ['19497835', 'No availability', false],
+  ['80010191', 'No availability', false],
+  ['80010152', 'No availability', false],
+  ['107785', 'No availability', false],
+  ['80010180', 'No availability', false],
+  ['207395', 'No availability', false],
+];
+
+function watchingTargets(): WatchTarget[] {
+  return watchingRides.map(([id, , ill], index) =>
+    target(
+      id,
+      { rank: index + 1, ...(ill ? { ill: true } : { autoBook: true }) },
+      parkDate()
+    )
+  );
+}
+
+function watchingAutopilot(): Partial<AutopilotState> {
+  const targets = watchingTargets().map(item => ({ ...item, parkId: ep.id }));
+  return {
+    ...running,
+    status: { mode: 'idle', consecutiveFailures: 0, polls: 33 },
+    targets,
+    targetsHere: targets,
+    isWatched: id => targets.some(item => item.experienceId === id),
+    rideChecks: Object.fromEntries(
+      watchingRides.map(([id, message]) => [
+        id,
+        {
+          experienceId: id,
+          name: wdw.experience(id).name,
+          at: new ParkTime(12, 3),
+          message,
+          level: 'info' as const,
+          checks: 33,
+        },
+      ])
+    ),
+  };
+}
 
 const bursting: PollerStatus = {
   mode: 'burst',
@@ -600,6 +647,24 @@ export const SCENARIOS: Scenario[] = [
         },
       } satisfies Record<string, RideCheck>,
     },
+  },
+  {
+    id: 'watching',
+    title: 'Watching list',
+    blurb:
+      'The pocket list for a morning at EPCOT: a booked Single Pass, two holds, and rides with nothing open.',
+    script: DEFAULT_SCRIPT,
+    seed: () => {
+      seedCommon();
+      kvdb.setDaily(PARK_KEY, ep.id);
+    },
+    pocket: true,
+    plans: () => [
+      llsp('411499845', new ParkTime(12, 3)),
+      llmp('80010199', new ParkTime(19, 15)),
+      llmp('19497835', new ParkTime(13, 15)),
+    ],
+    autopilot: watchingAutopilot(),
   },
   {
     id: 'running',
