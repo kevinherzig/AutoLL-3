@@ -140,6 +140,7 @@ function Probe() {
     setRequireWholeParty,
     lastSkip,
     skipCounts,
+    rideChecks,
     sessionLog,
     dropSummaries,
     bookedCount,
@@ -175,6 +176,7 @@ function Probe() {
       <span data-testid="lastSkip">
         {lastSkip ? `${lastSkip.name}: ${lastSkip.reason}` : ''}
       </span>
+      <span data-testid="rideMessage">{rideChecks?.[BZ]?.message ?? ''}</span>
       <span data-testid="skipCounts">{JSON.stringify(skipCounts)}</span>
       <button
         onClick={() => {
@@ -408,6 +410,9 @@ function setupBooking({
   // A search a person started: NextLL. Stops at a 429 rather than waiting,
   // and after a session with nothing booked.
   handStarted = false,
+  // Slots the times endpoint would list for the generated offer. Defaults to
+  // the offer's own return, so an out-of-window offer stays out of the window.
+  windowSlots = undefined as ParkTime[] | undefined,
 } = {}) {
   const guests = jest.fn(async () => {
     if (guestsStatus !== undefined) {
@@ -441,6 +446,16 @@ function setupBooking({
         guests: { eligible: guests, ineligible: [] },
       };
     }
+  );
+  const times = jest.fn(async (current: { start: { time: ParkTime } }) => [
+    windowSlots ?? [current.start.time],
+  ]);
+  const changeOfferTime = jest.fn(
+    async (current: { start: { time: ParkTime } }, time: ParkTime) => ({
+      ...current,
+      start: new DateTime(TODAY, time),
+      end: new DateTime(TODAY, time.add({ hours: 1 })),
+    })
   );
   let bookCalls = 0;
   const book = jest.fn(
@@ -504,6 +519,8 @@ function setupBooking({
                 guests,
                 offer,
                 book,
+                times,
+                changeOfferTime,
                 experienced: ({ id }: { id: string }) =>
                   experiencedIds.includes(id),
               },
@@ -546,6 +563,8 @@ function setupBooking({
     guests,
     offer,
     book,
+    times,
+    changeOfferTime,
     pollPlans,
     offeredIds,
     offerOptions,
@@ -766,8 +785,54 @@ describe('AutopilotProvider', () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
     expect(fireAlert).not.toHaveBeenCalled();
-    expect(offer).not.toHaveBeenCalled();
+    // The earliest tipboard time is before the window, so the search asks for
+    // the window start. The only slot Disney returns is still that early one,
+    // and that is not booked.
+    expect(offer).toHaveBeenCalled();
+    expect(offer.mock.calls[0]?.[2]).toMatchObject({
+      targetTime: new ParkTime(15),
+    });
     expect(book).not.toHaveBeenCalled();
+    expect(screen.getByTestId('rideMessage')).not.toHaveTextContent(/earlier/i);
+  });
+
+  it('books the earliest slot inside 4:30–5:30 PM when an earlier one is also open', async () => {
+    saveWatchList([
+      {
+        experienceId: BZ,
+        autoBook: true,
+        after: new ParkTime(16, 30),
+        before: new ParkTime(17, 30),
+      },
+    ]);
+    const { book, offer, changeOfferTime } = setupBooking({
+      offerHour: 14,
+      experiences: [available(BZ, new ParkTime(14))],
+      windowSlots: [
+        new ParkTime(14),
+        new ParkTime(16, 45),
+        new ParkTime(17, 15),
+        new ParkTime(18),
+      ],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    expect(offer.mock.calls[0]?.[2]).toMatchObject({
+      targetTime: new ParkTime(16, 30),
+    });
+    expect(changeOfferTime).toHaveBeenCalledWith(
+      expect.anything(),
+      new ParkTime(16, 45)
+    );
+    const booked = book.mock.calls[0]?.[0] as { start: { time: ParkTime } };
+    expect(String(booked.start.time)).toBe('16:45:00');
+    expect(screen.getByTestId('rideMessage')).toHaveTextContent(
+      'Booked for 4:45 PM'
+    );
+    expect(screen.getByTestId('rideMessage')).not.toHaveTextContent(
+      /earlier|outside the window/i
+    );
+    expect(fireAlert).not.toHaveBeenCalled();
   });
 
   // Plans cost a request and change rarely, so they refresh on a slower

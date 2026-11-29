@@ -503,6 +503,15 @@ export interface AutoModifyDeps {
    * it falls back to immediately before `book()` for legacy callers.
    */
   onCommitting?: (change: { from?: ParkTime; to: ParkTime }) => void;
+  /**
+   * Move an offer that came back outside the window onto a slot inside it.
+   *
+   * The generate call answers with one time, often earlier than the window
+   * even when the request named the window's start. The caller lists that
+   * offer's slots and returns it retargeted at the earliest one inside the
+   * window, or undefined when none is.
+   */
+  shiftIntoWindow?: (offer: Offer<LLMP>) => Promise<Offer<LLMP> | undefined>;
 }
 
 /**
@@ -537,6 +546,7 @@ export async function attemptAutoModify(
     partyIsAcceptable,
     onCommitting,
     requestControl,
+    shiftIntoWindow,
   }: AutoModifyDeps
 ): Promise<ModifyOutcome> {
   const allowed = shouldModify(
@@ -552,11 +562,18 @@ export async function attemptAutoModify(
   }
 
   try {
-    const offer = await createModifyOffer(
+    let offer = await createModifyOffer(
       experience,
       guests.eligible,
       allowed.existing
     );
+    if (!inWindow(offer.start.time, target) && shiftIntoWindow) {
+      const shifted = await shiftIntoWindow(offer);
+      if (!shifted || !inWindow(shifted.start.time, target)) {
+        return { status: 'skipped', reason: 'offer-outside-window' };
+      }
+      offer = shifted;
+    }
     const to = offer.start.time;
 
     // The decision baseline. The mutation record below separately reports only

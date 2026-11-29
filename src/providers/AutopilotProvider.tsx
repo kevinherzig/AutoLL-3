@@ -169,8 +169,11 @@ import {
   parseBound,
   saveWatchList,
   selectNewAlerts,
+  shiftOfferIntoWindow,
   targetActs,
   targetApplies,
+  windowAskTime,
+  windowStatus,
 } from '@/autopilot/watchlist';
 import AutopilotContext, {
   AutopilotHit,
@@ -1552,14 +1555,26 @@ export default function AutopilotProvider({
           );
           continue;
         }
-        const candidateTime =
+        let candidateTime =
           modifyPlan?.action === 'ask' ? modifyPlan.time : hit.returnTime;
 
-        // The window gates acting, not alerting: `matchWatchList` reports every
-        // available match and flags it, so an out-of-window time is still worth
-        // a notification. Modifying re-checks the window itself, against the
-        // real target rather than the one book-then-move strips.
-        if (kind !== 'modify' && !hit.inWindow) {
+        // The tipboard only advertises its earliest return. Treating that one
+        // time as the whole answer skipped a booking whenever it fell before
+        // the window, even with a later slot open inside it. A new booking
+        // asks for the window's start instead, and the offer is then moved
+        // to the earliest slot that actually sits inside. A swap still waits
+        // for an advertised time inside the window. Modifying re-checks the
+        // window itself, against the real target rather than the one
+        // book-then-move strips.
+        if (kind === 'book' && !hit.inWindow) {
+          const ask = windowAskTime(target, hit.returnTime);
+          if (!ask) {
+            bumpSkip('outside-window', experience.name, experience.id);
+            continue;
+          }
+          candidateTime = ask;
+          noteRide(experience.id, experience.name, windowStatus(ask), 'info');
+        } else if (kind !== 'modify' && !hit.inWindow) {
           bumpSkip('outside-window', experience.name, experience.id);
           continue;
         }
@@ -2075,13 +2090,33 @@ export default function AutopilotProvider({
                 // offer is another round trip, and every guard above it ran
                 // before that.
                 stillWanted: offerTime => stillAuthorized('modify', offerTime),
+                shiftIntoWindow: offer =>
+                  shiftOfferIntoWindow(
+                    offer,
+                    target,
+                    current => ll.times(current),
+                    (current, time) => ll.changeOfferTime(current, time)
+                  ),
               }
             );
           } else {
             // The effective target: window stripped under book-then-move.
             outcome = await attemptAutoBook(hit.target, experience, {
-              createOffer: (exp, g) => ll.offer(exp, g, { date }),
+              createOffer: (exp, g) =>
+                ll.offer(exp, g, {
+                  date,
+                  ...(candidateTime !== hit.returnTime
+                    ? { targetTime: candidateTime }
+                    : {}),
+                }),
               book: (offer, control) => ll.book(offer, undefined, control),
+              shiftIntoWindow: offer =>
+                shiftOfferIntoWindow(
+                  offer,
+                  hit.target,
+                  current => ll.times(current),
+                  (current, time) => ll.changeOfferTime(current, time)
+                ),
               guests,
               ledger: datedLedger(owner),
               clashes,

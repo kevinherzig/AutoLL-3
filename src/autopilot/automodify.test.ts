@@ -16,7 +16,7 @@ import {
   planModify,
   shouldModify,
 } from './automodify';
-import { WatchTarget } from './watchlist';
+import { WatchTarget, earliestInWindow } from './watchlist';
 
 const BZ = '80010114';
 const DB = '80010129';
@@ -498,6 +498,26 @@ describe('attemptAutoModify()', () => {
       reason: 'offer-outside-window',
     });
     expect(d.book).not.toHaveBeenCalled();
+  });
+
+  it('modifies to the earliest slot inside 4:30–5:30 PM when the offer comes back earlier', async () => {
+    const window = target({ after: at(16, 30), before: at(17, 30) });
+    const d = deps({
+      createModifyOffer: jest.fn(async () => offerAt(at(14))),
+      shiftIntoWindow: jest.fn(async () => {
+        const pick = earliestInWindow([at(14), at(16, 45), at(17, 15)], window);
+        return pick ? offerAt(pick) : undefined;
+      }),
+    });
+    const result = await attemptAutoModify(
+      window,
+      experience,
+      existingLL(at(12)),
+      at(16, 30),
+      d
+    );
+    expect(result).toMatchObject({ status: 'modified', to: at(16, 45) });
+    expect(d.book).toHaveBeenCalled();
   });
 
   it('leaves a refused attraction retryable', async () => {

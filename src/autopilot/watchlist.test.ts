@@ -1,17 +1,21 @@
 import { mk, wdw } from '@/__fixtures__/resort';
-import { Experience, FlexExperience } from '@/api/ll';
+import { Experience, FlexExperience, Offer } from '@/api/ll';
 import { ParkTime } from '@/datetime';
 
 import {
   WATCHLIST_KEY,
   WatchTarget,
+  earliestInWindow,
   inWindow,
   loadWatchList,
   matchWatchList,
   saveWatchList,
   selectNewAlerts,
+  shiftOfferIntoWindow,
   targetActs,
   targetApplies,
+  windowAskTime,
+  windowStatus,
 } from './watchlist';
 
 const BZ = '80010114';
@@ -86,6 +90,85 @@ describe('inWindow()', () => {
     expect(inWindow(at(23, 30), t)).toBe(true);
     expect(inWindow(at(0, 30), t)).toBe(true);
     expect(inWindow(at(21), t)).toBe(false);
+  });
+});
+
+/** Living with the Land's window: 4:30–5:30 PM. */
+const afternoon = () => target(BZ, { after: at(16, 30), before: at(17, 30) });
+
+describe('earliestInWindow()', () => {
+  it('picks the earliest slot inside 4:30–5:30 PM and ignores an earlier one', () => {
+    expect(
+      earliestInWindow([at(14), at(16, 45), at(17, 15), at(18)], afternoon())
+    ).toEqual(at(16, 45));
+  });
+
+  it('treats both ends of 4:30–5:30 PM as inside', () => {
+    expect(
+      earliestInWindow([at(14), at(16, 30), at(17, 30)], afternoon())
+    ).toEqual(at(16, 30));
+  });
+
+  it('returns nothing when every slot is earlier than the window', () => {
+    expect(earliestInWindow([at(14), at(15, 50)], afternoon())).toBeUndefined();
+  });
+
+  it('does not let the 4am day start reorder a 4:30 PM slot ahead of 2:00 PM', () => {
+    expect(+at(16, 30)).toBeGreaterThan(+at(14));
+    expect(earliestInWindow([at(16, 45), at(14)], afternoon())).toEqual(
+      at(16, 45)
+    );
+  });
+});
+
+describe('windowAskTime()', () => {
+  it('asks for 4:30 PM when the tipboard time is earlier', () => {
+    expect(windowAskTime(afternoon(), at(14))).toEqual(at(16, 30));
+  });
+
+  it('asks for the advertised time when it is already inside', () => {
+    expect(windowAskTime(afternoon(), at(17))).toEqual(at(17));
+  });
+
+  it('does not ask when the earliest time is already past 5:30 PM', () => {
+    expect(windowAskTime(afternoon(), at(18))).toBeUndefined();
+  });
+});
+
+describe('windowStatus()', () => {
+  it('names the in-window time', () => {
+    expect(windowStatus(at(16, 45))).toBe('Return time 4:45 PM');
+    expect(windowStatus(at(16, 45))).not.toMatch(/earlier/i);
+  });
+});
+
+describe('shiftOfferIntoWindow()', () => {
+  const offer = (time: ParkTime) => ({ start: { time } }) as unknown as Offer;
+
+  it('moves an early offer to the earliest 4:30–5:30 PM slot', async () => {
+    const change = jest.fn(async (_offer: Offer, time: ParkTime) =>
+      offer(time)
+    );
+    const result = await shiftOfferIntoWindow(
+      offer(at(14)),
+      afternoon(),
+      async () => [[at(14)], [at(16, 45), at(17, 10)], [at(18)]],
+      change
+    );
+    expect(change).toHaveBeenCalledWith(expect.anything(), at(16, 45));
+    expect(result?.start.time).toEqual(at(16, 45));
+  });
+
+  it('leaves the offer alone when no slot is inside the window', async () => {
+    const change = jest.fn();
+    const result = await shiftOfferIntoWindow(
+      offer(at(14)),
+      afternoon(),
+      async () => [[at(14), at(15, 30)]],
+      change
+    );
+    expect(result).toBeUndefined();
+    expect(change).not.toHaveBeenCalled();
   });
 });
 

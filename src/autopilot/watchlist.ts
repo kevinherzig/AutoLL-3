@@ -1,5 +1,5 @@
-import { Experience, FlexExperience } from '@/api/ll';
-import { ParkTime } from '@/datetime';
+import { Experience, FlexExperience, HourlyTimes, Offer } from '@/api/ll';
+import { ParkTime, formatTime } from '@/datetime';
 import kvdb from '@/kvdb';
 import { storageKey } from '@/storageNamespace';
 import type { StorageKey } from '@/storageNamespace';
@@ -167,6 +167,74 @@ export function inWindow(returnTime: ParkTime, target: WatchTarget): boolean {
   if (target.after && +returnTime < +target.after) return false;
   if (target.before && +returnTime > +target.before) return false;
   return true;
+}
+
+/**
+ * Earliest return that sits inside the window.
+ *
+ * The tipboard and a generated offer name one time, usually the earliest of
+ * the day. A 2:00 PM slot does not mean 4:30–5:30 is empty, so every returned
+ * slot is scanned and the earliest one inside the window is the one to book.
+ */
+export function earliestInWindow(
+  times: readonly ParkTime[],
+  target: WatchTarget
+): ParkTime | undefined {
+  let best: ParkTime | undefined;
+  for (const time of times) {
+    if (!inWindow(time, target)) continue;
+    if (best === undefined || +time < +best) best = time;
+  }
+  return best;
+}
+
+/**
+ * What to ask Disney for when the tipboard's earliest time misses the window.
+ *
+ * An advertised time before the window can still hide later slots inside it,
+ * so the request names the window's start. An advertised time already past
+ * the window cannot: the tipboard's time is the earliest, and nothing earlier
+ * than it exists. A time already inside is asked for as itself.
+ */
+export function windowAskTime(
+  target: WatchTarget,
+  advertised: ParkTime
+): ParkTime | undefined {
+  if (inWindow(advertised, target)) return advertised;
+  if (
+    target.after &&
+    +advertised < +target.after &&
+    (!target.before || +target.after <= +target.before)
+  ) {
+    return target.after;
+  }
+  return undefined;
+}
+
+/** Status line for a return that is inside the window, not the earlier miss. */
+export function windowStatus(time: ParkTime): string {
+  return `Return time ${formatTime(time)}`;
+}
+
+/**
+ * Move an offer that landed outside the window onto the earliest slot inside.
+ *
+ * Generating an offer asks for one time and Disney answers with one offer,
+ * often the earliest of the day even when a later hour was named. The times
+ * list is what actually enumerates the slots. Undefined when none of them
+ * sit inside the window, in which case the offer must not be booked.
+ */
+export async function shiftOfferIntoWindow<B extends Offer['booking']>(
+  offer: Offer<B>,
+  target: WatchTarget,
+  listTimes: (offer: Offer<B>) => Promise<HourlyTimes>,
+  changeTime: (offer: Offer<B>, time: ParkTime) => Promise<Offer<B>>
+): Promise<Offer<B> | undefined> {
+  if (inWindow(offer.start.time, target)) return offer;
+  const pick = earliestInWindow((await listTimes(offer)).flat(), target);
+  if (!pick) return undefined;
+  if (+pick === +offer.start.time) return offer;
+  return changeTime(offer, pick);
 }
 
 /**

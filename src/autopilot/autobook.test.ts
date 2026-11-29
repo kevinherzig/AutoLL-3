@@ -15,7 +15,7 @@ import {
   shouldAttempt,
 } from './autobook';
 import { wholePartyEligible } from './party';
-import { WatchTarget } from './watchlist';
+import { WatchTarget, earliestInWindow } from './watchlist';
 
 const BZ = '80010114';
 /** A second attraction, for asserting one lock does not move another. */
@@ -433,6 +433,38 @@ describe('attemptAutoBook()', () => {
     });
     expect(d.book).not.toHaveBeenCalled();
     expect(d.ledger.bookedCount).toBe(0);
+  });
+
+  it('books the earliest slot inside 4:30–5:30 PM when an earlier slot is also open', async () => {
+    const window = target({ after: at(16, 30), before: at(17, 30) });
+    const picked = offerAt(at(16, 45));
+    const d = deps({
+      createOffer: jest.fn(async () => offerAt(at(14))),
+      shiftIntoWindow: jest.fn(async () => {
+        const pick = earliestInWindow(
+          [at(14), at(16, 45), at(17, 15), at(18)],
+          window
+        );
+        return pick ? offerAt(pick) : undefined;
+      }),
+    });
+    const result = await attemptAutoBook(window, experience, d);
+    expect(result).toMatchObject({ status: 'booked', returnTime: at(16, 45) });
+    expect(d.book).toHaveBeenCalledWith(picked, undefined);
+  });
+
+  it('does not book when the only open slot is earlier than 4:30 PM', async () => {
+    const window = target({ after: at(16, 30), before: at(17, 30) });
+    const d = deps({
+      createOffer: jest.fn(async () => offerAt(at(14))),
+      shiftIntoWindow: jest.fn(async () => undefined),
+    });
+    const result = await attemptAutoBook(window, experience, d);
+    expect(result).toEqual({
+      status: 'skipped',
+      reason: 'offer-outside-window',
+    });
+    expect(d.book).not.toHaveBeenCalled();
   });
 
   it('leaves an out-of-window attraction retryable', async () => {
