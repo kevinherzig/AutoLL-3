@@ -6,19 +6,43 @@
  * the one that fills `.bm-code`, sets it from the same string.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const { bookmarkletBody } = createRequire(import.meta.url)(
+  './bookmarklet-body.cjs'
+);
 
 const path = 'dist/index.html';
 let html = readFileSync(path, 'utf8');
+
+html = html
+  .replace('<title>AutoLL-3 Setup</title>', '<title>AutoLL-3K Setup</title>')
+  .replace('alt="AutoLL-3"', 'alt="AutoLL-3K"')
+  .replace('What is AutoLL-3?', 'What is AutoLL-3K?')
+  .replace(
+    "document.title = 'AutoLL-3 Bookmarklet'",
+    "document.title = 'AutoLL-3K Bookmarklet'"
+  );
+
+const brandedOrigin = html.match(/var u = '(https:\/\/[^']+)'/)?.[1];
+if (!brandedOrigin) {
+  console.error(`${path} bookmarklet has no asset origin to keep`);
+  process.exit(1);
+}
+html = html.replace(
+  /<script id="bm-script">[\s\S]*?<\/script>/,
+  `<script id="bm-script">\n${bookmarkletBody(brandedOrigin)}\n</script>`
+);
 
 if (html.includes('bm-drag')) {
   console.error(`${path} already has a drag button`);
   process.exit(1);
 }
 
-const button = `<p class="bm-install-button"><a class="button bm-drag" draggable="true" href="#" title="Drag this onto the Favorites or Bookmarks bar">AutoLL-3</a></p>`;
+const button = `<p class="bm-install-button"><a class="button bm-drag" draggable="true" href="#" title="Drag this onto the Favorites or Bookmarks bar">AutoLL-3K</a></p>`;
 
 const instruction =
-  'Show the Favorites/Bookmarks bar (Safari: View &gt; Show Favorites Bar), drag the AutoLL-3 button onto it, then sign in at disneyworld.disney.go.com and click it.';
+  'Show the Favorites/Bookmarks bar (Safari: View &gt; Show Favorites Bar), drag the AutoLL-3K button onto it, then sign in at disneyworld.disney.go.com and click it.';
 
 function once(haystack, needle, replacement, label) {
   const at = haystack.indexOf(needle);
@@ -93,7 +117,7 @@ html = once(
   `  document.querySelectorAll('.bm-code').forEach(code => {
     code.textContent = 'javascript:' + encodeURIComponent(scriptText);
   });`,
-  `  const bookmarklet = 'javascript:' + encodeURIComponent(scriptText);
+  `  const bookmarklet = 'javascript:void(' + encodeURIComponent(scriptText) + ')';
   document.querySelectorAll('.bm-code').forEach(code => {
     code.textContent = bookmarklet;
   });

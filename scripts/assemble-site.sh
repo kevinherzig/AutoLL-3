@@ -225,7 +225,7 @@ if (drags.length !== 2) {
 const filler = html.slice(html.lastIndexOf('<script>'));
 if (
   !filler.includes(
-    "const bookmarklet = 'javascript:' + encodeURIComponent(scriptText);"
+    "const bookmarklet = 'javascript:void(' + encodeURIComponent(scriptText) + ')';"
   ) ||
   !filler.includes('code.textContent = bookmarklet;') ||
   !filler.includes("link.setAttribute('href', bookmarklet);")

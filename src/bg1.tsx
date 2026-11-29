@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { applyAppIdentity } from './appIdentity';
+import { ensureForkBoot } from './bootOrigin';
 import App from './components/App';
 
 main();
@@ -12,6 +13,7 @@ function main() {
     return;
   }
 
+  if (!ensureForkBoot(import.meta.url)) return;
   document.close();
   addViewportMeta();
   applyAppIdentity();

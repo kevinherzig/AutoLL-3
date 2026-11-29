@@ -80,8 +80,9 @@ describe('this build knows which build it is', () => {
   ) as { repository: string };
   const repoName = pkg.repository.replace(/^.*\//, '');
 
-  it('calls itself what the repository is called', () => {
-    expect(APP_NAME).toBe(repoName);
+  it('shows a K on the repository name and keeps the old storage slug', () => {
+    expect(APP_NAME).toBe(`${repoName}K`);
+    expect(APP_SLUG).toBe(repoName.toLowerCase().replace(/-/g, ''));
   });
 
   it('serves its pages from the self-hosted site root', () => {
@@ -106,10 +107,10 @@ describe('this build knows which build it is', () => {
     expect(origin).toBe(PAGES_BASE);
   });
 
-  // The slug prefixes localStorage keys, notification tags and the cross-tab
-  // quarantine event. It is deliberately a separate constant rather than a
-  // derivation, so this is where the two are held to each other.
-  it('uses a slug that is the name in storage-safe form', () => {
-    expect(APP_SLUG).toBe(APP_NAME.toLowerCase().replace(/-/g, ''));
+  // The slug prefixes localStorage keys. It is not derived from the display
+  // name: that name ends in K, and folding the K in would move every key.
+  it('keeps storage keys on the slug, not the display name', () => {
+    expect(APP_SLUG).toBe('autoll' + '3');
+    expect(APP_SLUG).not.toBe(APP_NAME.toLowerCase().replace(/-/g, ''));
   });
 });

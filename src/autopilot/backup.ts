@@ -330,7 +330,9 @@ export function readBackup(text: string): BackupReading {
       reason: `That backup was made by a newer version of ${APP_NAME}. Update this one first.`,
     };
   }
-  if (app !== APP_NAME) {
+  // `AutoLL-3` is a backup written before the fork mark. Same storage
+  // namespace, so it still restores. Any other name is a different build.
+  if (app !== APP_NAME && app !== 'AutoLL-3') {
     return {
       ok: false,
       reason: `That backup is from ${typeof app === 'string' ? app : 'another build'}, not ${APP_NAME}.`,

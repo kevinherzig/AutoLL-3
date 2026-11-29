@@ -12,7 +12,7 @@
  * stops two builds overwriting each other's data, this one stops you
  * mistaking which is which.
  */
-export const APP_NAME = 'AutoLL-3';
+export const APP_NAME = 'AutoLL-3K';
 
 /**
  * The same name as a storage- and event-safe token.
@@ -23,9 +23,11 @@ export const APP_NAME = 'AutoLL-3';
  * `disneyworld.disney.go.com` without overwriting each other, so this value
  * must differ between builds even though nothing ever shows it to anyone.
  *
- * Kept beside `APP_NAME` rather than derived from it: the derivation is a
- * one-liner, but a silent change in how it strips punctuation would silently
- * repoint every stored key. `appIdentity.test.ts` asserts the two agree.
+ * Kept beside `APP_NAME` rather than derived from it. The name this fork
+ * shows gained a K (`AutoLL-3K`); deriving the slug from that would move
+ * every stored key off the namespace already on Kevin's phone. The slug
+ * stays the storage name. `appIdentity.test.ts`
+ * holds the two apart on purpose.
  */
 export const APP_SLUG = 'autoll3';
 
@@ -36,7 +38,7 @@ export const APP_SLUG = 'autoll3';
  * line, so the full name does not fit beside them. `aLL-3` keeps the `LL`
  * that every one of these builds is named for and says which this is.
  */
-export const APP_SHORT = 'aLL-3';
+export const APP_SHORT = 'aLL-3K';
 
 /**
  * A one-glyph favicon.
