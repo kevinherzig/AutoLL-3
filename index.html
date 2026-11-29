@@ -2,23 +2,67 @@
 <html lang="en-US">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AutoLL-3 Setup</title>
+<title>AutoLL-3K Setup</title>
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <script id="bm-script">
-  (() => {
-    var u = 'https://ll.herzig.net/', d = document;
-    if (origin.match(/https:\/\/.+\.disney(?:\.go)?\.com/)) {
+(() => {
+    var u = 'https://ll.herzig.net/';
+    var foreign = /mbs1234\.github\.io|joelface\.github\.io|github\.io\/(?:AutoLL-3|AutoLL-2|bg1)/;
+    var purge = function (store) {
+      try {
+        var drop = [];
+        var i = store.length;
+        while (i--) {
+          var key = store.key(i) || '';
+          var val = store.getItem(key) || '';
+          var boot = /base|boot|origin|bundle|cache|html|script/i.test(key);
+          var url = /^https?:\/\//.test(val) && val.length < 300;
+          if ((boot || url) && foreign.test(key + ' ' + val) && val.indexOf(u) !== 0) {
+            drop.push(key);
+          }
+        }
+        drop.forEach(function (key) { store.removeItem(key); });
+      } catch (e) {}
+    };
+    purge(localStorage);
+    purge(sessionStorage);
+    try {
+      caches && caches.keys && caches.keys().then(function (keys) {
+        keys.forEach(function (key) { if (foreign.test(key)) caches.delete(key); });
+      });
+    } catch (e) {}
+    try {
+      navigator.serviceWorker && navigator.serviceWorker.getRegistrations &&
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (reg) {
+            var script = (reg.active && reg.active.scriptURL) || '';
+            if (foreign.test(script) && script.indexOf(u) !== 0) reg.unregister();
+          });
+        });
+    } catch (e) {}
+    if (!origin.match(/https:\/\/.+\.disney(?:\.go)?\.com/)) {
+      location.href = u + 'start.html';
+      return;
+    }
+    window.__AUTOLL_BASE__ = u;
+    var load = function () {
+      var v = Date.now();
+      var d = document;
       d.open();
-      d.write('<!doctype html><link rel=stylesheet href="' + u + 'bg1.css"><body>');
+      d.write('<!doctype html><meta charset=utf-8><meta name=autoll-base content="' + u + '"><link rel=stylesheet href="' + u + 'bg1.css?v=' + v + '"><body>');
       var s = d.createElement('script');
       s.type = 'module';
-      s.src = u + 'bg1.js';
-      d.head.appendChild(s);
-    } else {
-      location.href = u + 'start.html';
-    }
-  });
+      s.src = u + 'bg1.js?v=' + v;
+      (d.head || d.documentElement).appendChild(s);
+      d.close();
+    };
+    load();
+    setTimeout(function () {
+      var meta = document.querySelector('meta[name=autoll-base]');
+      if (!meta || meta.content !== u) load();
+    }, 0);
+  })
 </script>
 <link rel="stylesheet" href="index.css">
 <style>
@@ -89,7 +133,7 @@
 <div class="page">
 
   <header>
-    <h1><img src="icon.png" alt="AutoLL-3"> Setup</h1>
+    <h1><img src="icon.png" alt="AutoLL-3K"> Setup</h1>
   </header>
 
   <main>
@@ -98,11 +142,11 @@
     </aside>
 
     <div class="notice bm-install">
-      <p><strong>On a computer.</strong> Show the Favorites/Bookmarks bar (Safari: View &gt; Show Favorites Bar), drag the AutoLL-3 button onto it, then sign in at disneyworld.disney.go.com and click it.</p>
-      <p class="bm-install-button"><a class="button bm-drag" draggable="true" href="#" title="Drag this onto the Favorites or Bookmarks bar">AutoLL-3</a></p>
+      <p><strong>On a computer.</strong> Show the Favorites/Bookmarks bar (Safari: View &gt; Show Favorites Bar), drag the AutoLL-3K button onto it, then sign in at disneyworld.disney.go.com and click it.</p>
+      <p class="bm-install-button"><a class="button bm-drag" draggable="true" href="#" title="Drag this onto the Favorites or Bookmarks bar">AutoLL-3K</a></p>
     </div>
 
-    <h2>What is AutoLL-3?</h2>
+    <h2>What is AutoLL-3K?</h2>
 
     <p>AutoLL-3 is an unofficial, experimental client for using Lightning Lane Multi Pass at Walt Disney World.</p>
 
@@ -128,8 +172,8 @@
         <p>This installation method involves creating a bookmarklet, which is a bookmark that contains JavaScript code instead of a Web address. For a visual tutorial of the setup process, watch the <a href="https://www.youtube.com/watch?v=TLFZ4Le_LnY">AutoLL-3 Setup Guide on YouTube</a>.</p>
 
         <h3>On a computer</h3>
-        <p>Show the Favorites/Bookmarks bar (Safari: View &gt; Show Favorites Bar), drag the AutoLL-3 button onto it, then sign in at disneyworld.disney.go.com and click it.</p>
-        <p class="bm-install-button"><a class="button bm-drag" draggable="true" href="#" title="Drag this onto the Favorites or Bookmarks bar">AutoLL-3</a></p>
+        <p>Show the Favorites/Bookmarks bar (Safari: View &gt; Show Favorites Bar), drag the AutoLL-3K button onto it, then sign in at disneyworld.disney.go.com and click it.</p>
+        <p class="bm-install-button"><a class="button bm-drag" draggable="true" href="#" title="Drag this onto the Favorites or Bookmarks bar">AutoLL-3K</a></p>
         <p>On iPhone, copy the code instead:</p>
         <h3>Creating the bookmarklet</h3>
 
@@ -296,7 +340,7 @@
     .trim()
     .replace(/;$/, '')
     .replace(/\s*([;,{}=>+])\s*/g, '$1') + '()';
-  const bookmarklet = 'javascript:' + encodeURIComponent(scriptText);
+  const bookmarklet = 'javascript:void(' + encodeURIComponent(scriptText) + ')';
   document.querySelectorAll('.bm-code').forEach(code => {
     code.textContent = bookmarklet;
   });
@@ -328,7 +372,7 @@
       if (location.hash && this.id !== location.hash.slice(1)) return;
       if (details.open) {
         location.hash = details.id;
-        document.title = 'AutoLL-3 Bookmarklet';
+        document.title = 'AutoLL-3K Bookmarklet';
         document.body.classList.add('noscroll');
         details.scroll(0, 0);
       } else {
