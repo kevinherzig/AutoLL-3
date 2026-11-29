@@ -104,7 +104,7 @@
       var b = d.createElement('body');
       h.appendChild(hd);
       h.appendChild(b);
-      hd.innerHTML = '<meta charset=utf-8><meta name=autoll-base content="' + u + '"><meta name=viewport content="width=device-width,initial-scale=1"><link rel=stylesheet href="' + u + 'bg1.css?v=' + v + '">';
+      hd.innerHTML = '<meta charset=utf-8><meta name=autoll-base content="' + u + '"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel=stylesheet href="' + u + 'bg1.css?v=' + v + '">';
       var bar = d.createElement('pre');
       bar.id = 'autoll-boot';
       bar.textContent = 'Loading AutoLL-3K…';
@@ -127,19 +127,23 @@
       if (!window.__AUTOLL_WATCH) {
         window.__AUTOLL_WATCH = 1;
         var reloads = 0;
-        new MutationObserver(function () {
+        var watch = new MutationObserver(function () {
           if (!upstreamNow()) {
             if (b.childNodes.length > 1 && bar.parentNode) bar.remove();
             return;
           }
           if (reloads >= 1) {
             bar.textContent = 'Upstream AutoLL-3 (4d756f2) is still running. Remove the AutoLL-3 autoloader userscript, then tap this bookmark again.';
+            watch.disconnect();
             return;
           }
           reloads += 1;
           window.__AUTOLL_UPSTREAM_RELOADS = 1;
+          watch.disconnect();
           load();
-        }).observe(h, { subtree: true, childList: true, characterData: true, attributes: true });
+        });
+        watch.observe(h, { subtree: true, childList: true });
+        setTimeout(function () { watch.disconnect(); }, 15000);
       }
     };
     load();
