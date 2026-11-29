@@ -33,16 +33,26 @@ describe('publishNtfy()', () => {
   const urls: string[] = [];
   class FakeImage {
     referrerPolicy = '';
+    /** A non-image body makes the browser call this. It is not a CSP block. */
     onerror: (() => void) | null = null;
+    addEventListener(): void {}
     set src(value: string) {
       urls.push(value);
+      this.onerror?.();
     }
   }
+
+  const RealImage = globalThis.Image;
 
   beforeEach(() => {
     urls.length = 0;
     resetNtfyForTests();
     globalThis.Image = FakeImage as unknown as typeof Image;
+  });
+
+  afterEach(() => {
+    globalThis.Image = RealImage;
+    jest.useRealTimers();
   });
 
   it('starts an image request and skips a repeat of the same alert', () => {
@@ -66,5 +76,41 @@ describe('publishNtfy()', () => {
     expect(repeat).toBeUndefined();
     expect(later).toBe(urls[1]);
     expect(urls).toHaveLength(2);
+  });
+
+  it('says sent when the response is not an image', () => {
+    jest.useFakeTimers();
+    const results: string[] = [];
+    publishNtfy(
+      'autoll3k-exampletopic000000',
+      { title: 'AutoLL-3K', message: 'Test', now: 9_000 },
+      result => results.push(result)
+    );
+    jest.runAllTimers();
+    expect(results).toEqual(['sent']);
+    jest.useRealTimers();
+  });
+
+  it('says blocked only for a security policy violation naming ntfy.sh', () => {
+    jest.useFakeTimers();
+    const results: string[] = [];
+    publishNtfy(
+      'autoll3k-exampletopic000000',
+      { title: 'AutoLL-3K', message: 'Test', now: 20_000 },
+      result => results.push(result)
+    );
+    document.dispatchEvent(
+      Object.assign(new Event('securitypolicyviolation'), {
+        blockedURI: 'https://example.com/pixel',
+      })
+    );
+    document.dispatchEvent(
+      Object.assign(new Event('securitypolicyviolation'), {
+        blockedURI: 'https://ntfy.sh/autoll3k-exampletopic000000/publish',
+      })
+    );
+    jest.runAllTimers();
+    expect(results).toEqual(['blocked']);
+    jest.useRealTimers();
   });
 });

@@ -151,13 +151,15 @@ export default function Alerts() {
                 title: 'AutoLL-3K',
                 message: 'Test alert. If your watch showed this, you are set.',
               },
-              () =>
+              result =>
                 setNote(
-                  'The park page blocked the alert. Use Send test alert again, or open ntfy and pull to refresh.'
+                  result === 'blocked'
+                    ? 'The park page blocked the alert. Use Send test alert again, or open ntfy and pull to refresh.'
+                    : 'Sent, check your phone/watch'
                 )
             );
-            if (url) {
-              setNote('Test alert sent. Check the ntfy app and your watch.');
+            if (!url) {
+              setNote('That test was just sent. Check your phone/watch.');
             }
           }}
         >
@@ -170,8 +172,8 @@ export default function Alerts() {
         <li>Subscribe to the topic above on ntfy.sh.</li>
         <li>Allow notifications, and turn on Time Sensitive.</li>
         <li>
-          On the iPhone, mirror notifications to Apple Watch. A find then shows
-          on your wrist.
+          Apple Watch shows ntfy alerts when Watch app &gt; Notifications &gt;
+          ntfy &gt; Mirror iPhone Alerts is on and the iPhone is locked.
         </li>
       </ol>
       <p className="mt-3 text-sm text-gray-600">

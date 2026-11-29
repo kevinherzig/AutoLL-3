@@ -36,14 +36,25 @@ export function resetNtfyForTests(): void {
   sentAt.clear();
 }
 
+export type NtfyDelivery = 'sent' | 'blocked';
+
+function blockedNtfy(event: Event): boolean {
+  const blocked = (event as { blockedURI?: string }).blockedURI ?? '';
+  return blocked.includes('ntfy.sh');
+}
+
 /**
- * Fire-and-forget push. Returns the URL when one was started, or undefined
- * when this message was sent moments ago.
+ * Fire-and-forget push. Returns the URL when one was started.
+ *
+ * The response is JSON, not an image, so the browser fires `error` on the
+ * element even when ntfy accepted the alert. That is not a block. The only
+ * failure this reports is a `securitypolicyviolation` whose `blockedURI`
+ * names ntfy.sh while the request is going out.
  */
 export function publishNtfy(
   topic: string,
   fields: NtfyMessage,
-  onError?: () => void
+  onResult?: (result: NtfyDelivery) => void
 ): string | undefined {
   const key = `${topic}\n${fields.title}\n${fields.message}`;
   const now = fields.now ?? Date.now();
@@ -51,15 +62,32 @@ export function publishNtfy(
   if (previous !== undefined && now - previous < NTFY_DEBOUNCE_MS) return;
   sentAt.set(key, now);
   const url = ntfyPublishUrl(topic, { ...fields, now });
+  let done = false;
+  const stop = () => {
+    document.removeEventListener('securitypolicyviolation', onViolation);
+  };
+  const finish = (result: NtfyDelivery) => {
+    if (done) return;
+    done = true;
+    stop();
+    onResult?.(result);
+  };
+  const onViolation = (event: Event) => {
+    if (blockedNtfy(event)) finish('blocked');
+  };
+  document.addEventListener('securitypolicyviolation', onViolation);
   try {
     const img = new Image();
     img.referrerPolicy = 'no-referrer';
-    if (onError) img.onerror = () => onError();
+    img.addEventListener?.('securitypolicyviolation', onViolation);
     img.src = url;
   } catch (error) {
     console.error(error);
-    onError?.();
+    finish('blocked');
+    return url;
   }
+  const timer = setTimeout(() => finish('sent'), 0);
+  (timer as unknown as { unref?: () => void }).unref?.();
   return url;
 }
 
