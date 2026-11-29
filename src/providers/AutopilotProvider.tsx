@@ -53,7 +53,19 @@ import {
 import { addLogEntry, describeFailure } from '@/autopilot/bookinglog';
 import { explainIneligible, partyForModify } from '@/autopilot/eligibility';
 import { skipText } from '@/autopilot/events';
-import { ILL_ALERT, heldSingleLL, scanIll } from '@/autopilot/ill';
+import {
+  ILL_ALERT,
+  heldSingleLL,
+  heldSinglePasses,
+  scanIll,
+} from '@/autopilot/ill';
+import {
+  attemptSinglePassModify,
+  betterSinglePassAlert,
+  singlePassModifyDue,
+  singlePassModifyLogDetail,
+  singlePassTimeIsWanted,
+} from '@/autopilot/illModify';
 import {
   activeScheduledDropTimes,
   learnedDropTimes,
@@ -348,6 +360,8 @@ export default function AutopilotProvider({
   const illSeenRef = useRef<Set<string>>(new Set());
   /** Single Pass rides that were available on the previous poll. */
   const illAvailableRef = useRef<Set<string>>(new Set());
+  /** When each Single Pass booking was last sent to the modify API. */
+  const illModifyAtRef = useRef(new Map<string, number>());
   const tickCountRef = useRef(0);
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
@@ -2374,10 +2388,15 @@ export default function AutopilotProvider({
         }
       }
 
-      // Single Lightning Lane watches share this tipboard response. Nothing
-      // here offers, holds, or buys one. A ride the booking loop already
-      // described keeps that line; the alert still fires once per offer.
+      // Single Lightning Lane watches share this tipboard response. A better
+      // time for one already booked is sent through the Multi Pass modify
+      // calls, so Disney's answer is in the activity log. Buying a new one
+      // is still not attempted.
       if (!stale()) {
+        const heldPasses = heldSinglePasses(currentPlans, park.id, date);
+        const heldPassById = new Map(
+          heldPasses.map(plan => [plan.facilityId, plan])
+        );
         const ill = scanIll(
           experiences,
           activeTargets,
@@ -2417,6 +2436,23 @@ export default function AutopilotProvider({
           nextSeen.add(row.key);
           if (seen.has(row.key)) continue;
           const better = row.key.startsWith('better|');
+          const heldPass = heldPassById.get(row.experienceId);
+          if (
+            better &&
+            loadAlertPrefs().onBetter &&
+            heldPass?.start.time &&
+            row.returnTime
+          ) {
+            const notice = betterSinglePassAlert(
+              row.name,
+              heldPass.start.time,
+              row.returnTime
+            );
+            fireAlert({
+              ...notice,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}ill-better-${date}-${row.experienceId}`,
+            });
+          }
           const entry = {
             name: row.name,
             at: syncedParkTime(),
@@ -2432,6 +2468,64 @@ export default function AutopilotProvider({
           setSessionLog(prev => addLogEntry(prev, entry));
         }
         illSeenRef.current = nextSeen;
+        const illTarget = (id: string) =>
+          activeTargets.find(target => target.experienceId === id);
+        for (const row of ill.alert) {
+          if (!row.key?.startsWith('better|') || !row.returnTime) continue;
+          const booking = heldPassById.get(row.experienceId);
+          const experience = expsById.get(row.experienceId);
+          const target = illTarget(row.experienceId);
+          if (!booking?.start.time || !experience || !target) continue;
+          const now = Date.now();
+          if (
+            !singlePassModifyDue(illModifyAtRef.current.get(booking.id), now)
+          ) {
+            continue;
+          }
+          if (
+            !singlePassTimeIsWanted(target, booking.start.time, row.returnTime)
+          ) {
+            continue;
+          }
+          illModifyAtRef.current.set(booking.id, now);
+          const result = await attemptSinglePassModify({
+            target,
+            experience,
+            booking,
+            held: booking.start.time,
+            candidate: row.returnTime,
+            dryRun: settingsRef.current.dryRun,
+            now,
+            offer: (exp, guests, options) => ll.offer(exp, guests, options),
+            book: (offer, guests, control) => ll.book(offer, guests, control),
+          });
+          if (result.status === 'waiting' || result.status === 'skipped') {
+            continue;
+          }
+          const status: 'modified' | 'dry-run' | 'failed' =
+            result.status === 'modified'
+              ? 'modified'
+              : result.status === 'dry-run'
+                ? 'dry-run'
+                : 'failed';
+          const entry = {
+            name: row.name,
+            at: syncedParkTime(),
+            status,
+            fromTime: result.from,
+            returnTime: result.to,
+            detail: singlePassModifyLogDetail(result),
+          };
+          setBookingLog(prev => addLogEntry(prev, entry));
+          setSessionLog(prev => addLogEntry(prev, entry));
+          if (result.status === 'modified' && loadAlertPrefs().onModify) {
+            fireAlert({
+              title: `Moved ${row.name}`,
+              body: `${formatTime(result.from!)} to ${formatTime(result.to!)}`,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-moved-${date}-${row.experienceId}`,
+            });
+          }
+        }
       }
 
       // Rides this check looked at and then passed over still get a line, so

@@ -113,6 +113,16 @@ export default function Alerts() {
             A watched Single Pass goes from unavailable to available
           </label>
         </li>
+        <li>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={prefs.onBetter}
+              onChange={() => save({ ...prefs, onBetter: !prefs.onBetter })}
+            />
+            A better time appears for a booked Single Pass
+          </label>
+        </li>
       </ul>
 
       <h2 className="mt-5 text-base font-bold">Phone and watch</h2>

@@ -24,6 +24,8 @@ export interface AlertPrefs {
   onModify: boolean;
   /** Tone and ntfy when a watched Single Pass goes from unavailable to available. */
   onSingle: boolean;
+  /** Tone and ntfy when a booked Single Pass has a better return time. */
+  onBetter: boolean;
 }
 
 export const ALERT_PREFS_KEY = storageKey('alerts');
@@ -44,6 +46,7 @@ export const DEFAULT_ALERT_PREFS: AlertPrefs = {
   ntfyTopic: '',
   onModify: true,
   onSingle: true,
+  onBetter: true,
 };
 
 const TONES = new Set<string>(ALARM_TONES.map(tone => tone.id));
@@ -95,6 +98,7 @@ export function loadAlertPrefs(): AlertPrefs {
       // existed keeps hearing the two events.
       onModify: stored?.onModify !== false,
       onSingle: stored?.onSingle !== false,
+      onBetter: stored?.onBetter !== false,
     };
   } catch {
     return { ...DEFAULT_ALERT_PREFS };

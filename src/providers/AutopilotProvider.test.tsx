@@ -696,6 +696,64 @@ describe('AutopilotProvider', () => {
     await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(2));
   });
 
+  it('tries a Multi Pass modify for a better Single Pass time and logs the 410', async () => {
+    const name = wdw.experience(BZ).name;
+    saveWatchList([{ experienceId: BZ, ill: true }]);
+    const { offer } = setupBooking({
+      offerErrors: [410],
+      experiences: [
+        {
+          ...available(BZ, new ParkTime(11)),
+          flex: { available: false },
+          individual: {
+            available: true,
+            displayPrice: '$15',
+            nextAvailableTime: new ParkTime(11),
+          },
+        },
+      ],
+      plans: [
+        {
+          type: 'LL',
+          subtype: 'SP',
+          id: 'sp-1',
+          facilityId: BZ,
+          name,
+          park: mk,
+          experience: wdw.experience(BZ),
+          land: wdw.experience(BZ).land,
+          start: new DateTime(TODAY, new ParkTime(16)),
+          end: new DateTime(TODAY, new ParkTime(17)),
+          modifiable: false,
+          guests: [{ id: 'g1', name: 'A', entitlementId: 'ent-sp' }],
+        } as Booking,
+      ],
+    });
+    await enable();
+    await waitFor(() => expect(fireAlert).toHaveBeenCalled());
+    expect(fireAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: `Better Single Pass: ${name}`,
+        body: '4:00 PM now, 11:00 AM available',
+      })
+    );
+    expect(offer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        booking: expect.objectContaining({
+          guests: [expect.objectContaining({ entitlementId: 'ent-sp' })],
+        }),
+      })
+    );
+    expect(screen.getByTestId('sessionLog')).toHaveTextContent('2');
+    const asked = offer.mock.calls.length;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(offer).toHaveBeenCalledTimes(asked);
+  });
+
   it('will not book a Multi Pass outside the window, and does not alert', async () => {
     saveWatchList([
       { experienceId: BZ, autoBook: true, after: new ParkTime(15) },
@@ -1218,6 +1276,7 @@ describe('AutopilotProvider auto-move', () => {
       ntfyTopic: '',
       onModify: false,
       onSingle: true,
+      onBetter: true,
     });
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     const { book } = setupBooking({ offerHour: 11, plans: [heldAt(19)] });

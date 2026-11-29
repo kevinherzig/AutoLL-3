@@ -20,6 +20,9 @@ describe('Alerts', () => {
     expect(
       screen.getByRole('checkbox', { name: /unavailable to available/ })
     ).toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: /better time appears/ })
+    ).toBeChecked();
     fireEvent.click(
       screen.getByRole('button', { name: 'Generate private topic' })
     );

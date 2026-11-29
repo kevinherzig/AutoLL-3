@@ -1,5 +1,6 @@
 import {
   ALERT_PREFS_KEY,
+  DEFAULT_ALERT_PREFS,
   generateNtfyTopic,
   loadAlertPrefs,
   resolvedChannel,
@@ -21,6 +22,7 @@ describe('alert prefs', () => {
 
   it('uses both once a topic is saved and the choice is still automatic', () => {
     saveAlertPrefs({
+      ...DEFAULT_ALERT_PREFS,
       tone: 'klaxon',
       continuous: true,
       channel: 'auto',
@@ -31,6 +33,7 @@ describe('alert prefs', () => {
 
   it('keeps an explicit tone-only choice after a topic is saved', () => {
     saveAlertPrefs({
+      ...DEFAULT_ALERT_PREFS,
       tone: 'siren',
       continuous: false,
       channel: 'tone',

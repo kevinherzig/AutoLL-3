@@ -19,7 +19,8 @@ export const BOOKED_ILL = 'Booked · watching for better';
 /**
  * The alert when the tipboard has an earlier return than the one held.
  *
- * Alert only. Nothing in this module changes the reservation.
+ * This sentence is the sighting. Whether a modify is attempted is decided
+ * by the caller.
  */
 export function betterIllMessage(
   name: string,

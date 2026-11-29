@@ -17,7 +17,7 @@ import {
   soundCheck,
   subscribeAudioStatus,
 } from './alert';
-import { saveAlertPrefs } from './alertSettings';
+import { DEFAULT_ALERT_PREFS, saveAlertPrefs } from './alertSettings';
 
 /** The chime is two notes; asserting on the count keeps that honest. */
 const CHIME_NOTES = 2;
@@ -813,6 +813,7 @@ describe('fireAlert()', () => {
 
   it('plays a full-gain square siren for a find', () => {
     saveAlertPrefs({
+      ...DEFAULT_ALERT_PREFS,
       tone: 'siren',
       continuous: false,
       channel: 'tone',
