@@ -1115,6 +1115,40 @@ describe('AutopilotProvider auto-move', () => {
     } as unknown as Booking;
   }
 
+  it('moves a never-modified booking the guests call says is already held', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book, offerOptions } = setupBooking({
+      offerHour: 11,
+      plans: [
+        {
+          ...heldAt(19),
+          guests: [{ id: 'swid-1', name: 'A', entitlementId: 'original-ent' }],
+        } as Booking,
+      ],
+      guestsResult: {
+        eligible: [],
+        ineligible: [
+          {
+            id: 'g1',
+            name: 'A',
+            ineligibleReason: 'EXPERIENCE_LIMIT_REACHED',
+          },
+        ],
+      },
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    const booking = (
+      offerOptions[0] as {
+        booking?: { guests: { id: string; entitlementId: string }[] };
+      }
+    ).booking;
+    expect(booking?.guests[0]).toMatchObject({
+      id: 'g1',
+      entitlementId: 'original-ent',
+    });
+  });
+
   it('moves an existing reservation to a much better time', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     const { book, offerOptions } = setupBooking({

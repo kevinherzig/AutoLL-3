@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, saveSettings } from '@/autopilot/storage';
 import { PollerStatus } from '@/autopilot/usePoller';
 import { WatchTarget, saveWatchList } from '@/autopilot/watchlist';
 import { AutopilotState, BookingLogEntry } from '@/contexts/AutopilotContext';
-import { modifyDate, parkDate } from '@/datetime';
+import { ParkTime, modifyDate, parkDate } from '@/datetime';
 import { PARTY_IDS_KEY } from '@/hooks/useSavedParty';
 import kvdb from '@/kvdb';
 import { BOOKING_DATE_KEY, HOME_TAB_KEY, PARK_KEY } from '@/storageNamespace';
@@ -16,6 +16,7 @@ import {
   DEFAULT_SCRIPT,
   IDS,
   Script,
+  ak,
   hs,
   inMinutes,
   llmp,
@@ -395,6 +396,87 @@ export const SCENARIOS: Scenario[] = [
       });
     },
     screen: 'configure',
+  },
+  {
+    id: 'original-booking',
+    title: 'A never-modified booking still says who was ineligible',
+    blurb:
+      'Animal Kingdom, today. Everest got past eligibility. Safaris still has someone Disney will not move, and the line names that guest.',
+    script: DEFAULT_SCRIPT,
+    plans: () =>
+      sortPlans([
+        llmp('26068', new ParkTime(8, 20)),
+        llmp('80010157', new ParkTime(14)),
+      ]),
+    seed: () => {
+      seedCommon();
+      kvdb.setDaily(PARK_KEY, ak.id);
+      saveWatchList([
+        {
+          experienceId: '26068',
+          name: 'Expedition Everest',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 1,
+        },
+        {
+          experienceId: '80010157',
+          name: 'Kilimanjaro Safaris',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 2,
+        },
+      ]);
+    },
+    autopilot: (() => {
+      const plan = [
+        {
+          experienceId: '26068',
+          name: 'Expedition Everest',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 1,
+        },
+        {
+          experienceId: '80010157',
+          name: 'Kilimanjaro Safaris',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 2,
+        },
+      ];
+      const at = new ParkTime(7, 24);
+      return {
+        ...running,
+        targets: plan,
+        targetsHere: plan,
+        isWatched: (id: string) => plan.some(item => item.experienceId === id),
+        status: { ...idle, mode: 'approach' as const, polls: 2 },
+        rideChecks: {
+          '26068': {
+            experienceId: '26068',
+            name: 'Expedition Everest',
+            at,
+            message: 'Skipped: the time was not enough better to move for',
+            level: 'info' as const,
+            checks: 2,
+          },
+          '80010157': {
+            experienceId: '80010157',
+            name: 'Kilimanjaro Safaris',
+            at,
+            message:
+              'Skipped: nobody was eligible — Minnie Mouse: no valid park admission',
+            level: 'info' as const,
+            checks: 2,
+          },
+        },
+      };
+    })(),
   },
   {
     id: 'ill-better',

@@ -730,13 +730,26 @@ export class LLClientWDW extends LLClient {
   }
 
   protected parseGuestData({ guests, ineligibleGuests }: GuestsResponse) {
+    // The reason is an object on this response (`{ ineligibleReason, isSoftConflict }`),
+    // including for someone listed in `guests` rather than `ineligibleGuests`.
+    // Leaving the object in place made every comparison with the reason code fail,
+    // so a holder Disney had flagged EXPERIENCE_LIMIT_REACHED could not be recognized.
+    const flatten = <T extends { ineligibleReason?: unknown }>(guest: T): T => {
+      const reason = guest.ineligibleReason;
+      if (!reason || typeof reason === 'string') return guest;
+      if (
+        typeof reason === 'object' &&
+        reason !== null &&
+        'ineligibleReason' in reason &&
+        typeof reason.ineligibleReason === 'string'
+      ) {
+        return { ...guest, ineligibleReason: reason.ineligibleReason };
+      }
+      return guest;
+    };
     return super.parseGuestData({
-      guests,
-      ineligibleGuests: ineligibleGuests.map(g =>
-        g.ineligibleReason
-          ? { ...g, ineligibleReason: g.ineligibleReason.ineligibleReason }
-          : g
-      ),
+      guests: guests.map(flatten) as ApiGuest[],
+      ineligibleGuests: ineligibleGuests.map(flatten) as ApiGuest[],
     });
   }
 }

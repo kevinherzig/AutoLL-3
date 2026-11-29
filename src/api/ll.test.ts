@@ -223,6 +223,29 @@ describe('LLClientWDW', () => {
       ]);
     });
 
+    it('reads a nested reason on a guest Disney still listed as eligible', async () => {
+      respond(
+        response({
+          guests: [
+            apiGuest({
+              ...mickey,
+              ineligibleReason: {
+                ineligibleReason: 'EXPERIENCE_LIMIT_REACHED',
+                isSoftConflict: true,
+              },
+            }),
+          ],
+          ineligibleGuests: [],
+        })
+      );
+      expect(await client.guests(hm)).toEqual({
+        eligible: [],
+        ineligible: [
+          { ...mickey, ineligibleReason: 'EXPERIENCE_LIMIT_REACHED' },
+        ],
+      });
+    });
+
     it('treats any guests with ineligibleReason as ineligible', async () => {
       respond(
         response({
@@ -276,7 +299,7 @@ describe('LLClientWDW', () => {
       );
       const { ineligible } = await client.guests(hm);
       expect(ineligible.map(g => g.id)).toEqual(
-        [pluto, mickey, fifi, minnie, donald, goofy].map(g => g.id)
+        [pluto, mickey, fifi, minnie, goofy, donald].map(g => g.id)
       );
     });
   });

@@ -48,6 +48,7 @@ import {
   slotOccupancy,
 } from '@/autopilot/autoswap';
 import { addLogEntry, describeFailure } from '@/autopilot/bookinglog';
+import { explainIneligible, partyForModify } from '@/autopilot/eligibility';
 import { skipText } from '@/autopilot/events';
 import { ILL_ALERT, heldSingleLL, scanIll } from '@/autopilot/ill';
 import {
@@ -681,14 +682,20 @@ export default function AutopilotProvider({
   );
 
   const bumpSkip = useCallback(
-    (reason: string, name?: string, experienceId?: string) => {
+    (reason: string, name?: string, experienceId?: string, detail?: string) => {
       setSkipCounts(prev => ({ ...prev, [reason]: (prev[reason] ?? 0) + 1 }));
       // The newest skip is kept singly, by name. The counts say why nothing was
       // booked over a morning; this says what just happened. The per-ride
       // record is what lets Today show every target, not only this one.
       if (name) setLastSkip({ name, reason, at: syncedParkTime() });
       if (name && experienceId) {
-        noteRide(experienceId, name, `Skipped: ${skipText(reason)}`, 'info');
+        const why = skipText(reason);
+        noteRide(
+          experienceId,
+          name,
+          detail ? `Skipped: ${why} — ${detail}` : `Skipped: ${why}`,
+          'info'
+        );
       }
     },
     [noteRide]
@@ -1596,6 +1603,7 @@ export default function AutopilotProvider({
         }
 
         let outcome: AutoBookOutcome | ModifyOutcome | SwapOutcome | undefined;
+        let noEligibleDetail: string | undefined;
         // Which call the failure below came from, so a refused eligibility
         // fetch is not also reported against a `book` that never went out.
         let eligibilityFailed = false;
@@ -1651,15 +1659,53 @@ export default function AutopilotProvider({
             }
           }
           const full = guestIsFull();
-          const excluded = eligible.eligible.filter(
+          // A modify is not a new booking. Disney's guests call answers who
+          // can book a new pass, so the people already on this one come back
+          // EXPERIENCE_LIMIT_REACHED. Until a modify reissues the entitlement,
+          // it also lists them under different guest ids than the itinerary.
+          // Either one emptied the party for a never-modified reservation.
+          const party =
+            kind === 'modify' && existing
+              ? partyForModify(eligible, existing.guests)
+              : undefined;
+          const reported = party?.guests ?? eligible;
+          const offerBooking =
+            party && existing && party.holders.length > 0
+              ? {
+                  ...existing,
+                  guests: party.holders.map(holder => {
+                    const prior = existing.guests.find(
+                      guest =>
+                        (!!holder.entitlementId &&
+                          guest.entitlementId === holder.entitlementId) ||
+                        guest.id === holder.sourceId ||
+                        guest.id === holder.id
+                    );
+                    return {
+                      ...(prior ?? {
+                        id: holder.id,
+                        name: holder.name,
+                        entitlementId: holder.entitlementId ?? '',
+                      }),
+                      id: holder.id,
+                      name: holder.name || prior?.name || holder.name,
+                    };
+                  }),
+                }
+              : existing;
+          const holderIds = new Set(
+            party?.holders.map(guest => guest.id) ?? []
+          );
+          const excluded = reported.eligible.filter(
             g =>
-              (partyIds.length > 0 && !partyIds.includes(g.id)) ||
-              (kind === 'book' && full(g.id))
+              !holderIds.has(g.id) &&
+              ((partyIds.length > 0 && !partyIds.includes(g.id)) ||
+                (kind === 'book' && full(g.id)))
           );
           const guests: Guests = {
-            eligible: eligible.eligible.filter(g => !excluded.includes(g)),
+            eligible: reported.eligible.filter(g => !excluded.includes(g)),
             ineligible: [
-              ...eligible.ineligible,
+              ...reported.ineligible,
               ...excluded.map(g => ({
                 ...g,
                 ineligibleReason:
@@ -1669,6 +1715,7 @@ export default function AutopilotProvider({
               })),
             ],
           };
+          noEligibleDetail = explainIneligible(guests);
 
           // Asked again, because eligibility is a round trip and the check
           // above is only as fresh as the moment it ran. Stopping autopilot,
@@ -1748,7 +1795,7 @@ export default function AutopilotProvider({
                 : kind === 'modify'
                   ? shouldModify(
                       target,
-                      existing,
+                      offerBooking,
                       hit.returnTime,
                       ledgerRef.current
                     )
@@ -1788,7 +1835,7 @@ export default function AutopilotProvider({
                   guests.eligible.map(g => g.id)
                 )
               : undefined;
-          const changing = kind === 'swap' ? victim : existing;
+          const changing = kind === 'swap' ? victim : offerBooking;
 
           // Re-checked against the offer's own party, whichever action this
           // is. The guards above ran on the eligibility prediction, and Disney
@@ -2012,7 +2059,7 @@ export default function AutopilotProvider({
             outcome = await attemptAutoModify(
               target,
               experience,
-              existing,
+              offerBooking,
               hit.returnTime,
               {
                 createModifyOffer: (exp, g, booking) =>
@@ -2190,7 +2237,14 @@ export default function AutopilotProvider({
         // Skips are the common case mid-drop and would swamp the log, so they
         // are tallied instead.
         if (outcome.status === 'skipped') {
-          bumpSkip(outcome.reason, experience.name, experience.id);
+          bumpSkip(
+            outcome.reason,
+            experience.name,
+            experience.id,
+            outcome.reason === 'no-eligible-guests'
+              ? noEligibleDetail
+              : undefined
+          );
         } else logOutcome(experience.name, outcome, experience.id);
         // Something landed, so a search's session counts from here.
         if (
