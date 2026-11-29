@@ -21,6 +21,7 @@ import {
   rearmAudio,
   requestAlertPermission,
 } from '@/autopilot/alert';
+import { loadAlertPrefs } from '@/autopilot/alertSettings';
 import {
   ActionKind,
   AutoBookLedger,
@@ -87,7 +88,6 @@ import {
   baselineUsable,
   coverageKey,
   detectDropEvents,
-  detectReopenings,
   loadCoverage,
   loadDropEvents,
   loadWatchedDays,
@@ -126,7 +126,7 @@ import {
 } from '@/autopilot/pushback';
 import { RideCheck, messageForLog } from '@/autopilot/rideStatus';
 import { markRunning } from '@/autopilot/running';
-import { syncedParkTime, syncedParkTimeAt } from '@/autopilot/schedule';
+import { syncedParkTime } from '@/autopilot/schedule';
 import {
   COMMIT_TTL_MS,
   CommittedReturn,
@@ -145,11 +145,7 @@ import {
   saveSettings,
   saveSkipTally,
 } from '@/autopilot/storage';
-import usePoller, {
-  PollerStop,
-  PollerWait,
-  StopReason,
-} from '@/autopilot/usePoller';
+import usePoller, { PollerStop, PollerWait } from '@/autopilot/usePoller';
 import { holdScreenAwake, releaseScreenAwake } from '@/autopilot/wakelock';
 import {
   WATCHLIST_KEY,
@@ -174,13 +170,7 @@ import ClientsContext from '@/contexts/ClientsContext';
 import ExperiencesContext from '@/contexts/ExperiencesContext';
 import ParkContext from '@/contexts/ParkContext';
 import PlansContext from '@/contexts/PlansContext';
-import {
-  ParkTime,
-  formatDate,
-  formatTime,
-  modifyDate,
-  parkDate,
-} from '@/datetime';
+import { ParkTime, formatTime, modifyDate, parkDate } from '@/datetime';
 import {
   loadSavedPartyIds,
   savedPartyScope,
@@ -214,21 +204,6 @@ const REFUSED_TEXT = 'Disney refused a request';
 const THROTTLED_TEXT = 'Disney asked to slow down';
 const SESSION_TEXT = 'Searched for ten minutes with nothing booked';
 const GOAL_TEXT = 'Holding a time inside the window asked for';
-
-/**
- * The stop alert's body, by why the run stopped. A search that stopped at its
- * goal raises none: the booking or move that met it had its own alert.
- */
-const STOP_BODY: Record<Exclude<StopReason, 'goal'>, string> = {
-  failures:
-    'Repeated errors, so it is no longer checking for Lightning Lanes. Open it and start it again.',
-  refused:
-    'Disney refused a request, so everything has stopped. You can start again, but give it a while first.',
-  throttled:
-    'Disney asked it to slow down, so it has stopped. You can start again early, but it may ask again.',
-  session:
-    'It searched for ten minutes with nothing booked. Take a break before starting again.',
-};
 
 /**
  * How often to check whether the park day has turned under a mounted provider.
@@ -369,8 +344,10 @@ export default function AutopilotProvider({
   const retryAtRef = useRef(new Map<string, number>());
 
   const alertedRef = useRef<ReadonlySet<string>>(new Set());
-  /** Single LL offers already alerted this run, keyed by ride, time, and price. */
+  /** Single LL offers already logged this run, keyed by ride, time, and price. */
   const illSeenRef = useRef<Set<string>>(new Set());
+  /** Single Pass rides that were available on the previous poll. */
+  const illAvailableRef = useRef<Set<string>>(new Set());
   const tickCountRef = useRef(0);
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
@@ -843,11 +820,6 @@ export default function AutopilotProvider({
           pushback.retryAfterMs
         );
         const until = Date.now() + waitMs;
-        fireAlert({
-          title: `${APP_NAME} is waiting`,
-          body: `Disney asked it to slow down, so it checks again at ${formatTime(syncedParkTimeAt(until))}. It is still on and still armed.`,
-          tag: `${NOTIFICATION_TAG_NAMESPACE}throttled-${parkDate()}`,
-        });
         throw new PollerWait(until, THROTTLED_TEXT);
       };
       // Disney pushing back anywhere in the per-attraction loop below: the
@@ -1016,7 +988,6 @@ export default function AutopilotProvider({
         const baseline = baselineUsable(snapshotAtRef.current, observedMs)
           ? snapshotRef.current
           : new Map();
-        const reopened = detectReopenings(baseline, next, watchedIds);
         const events = detectDropEvents(
           baseline,
           next,
@@ -1026,15 +997,6 @@ export default function AutopilotProvider({
         );
         snapshotRef.current = next;
         snapshotAtRef.current = observedMs;
-        for (const id of reopened) {
-          const experience = experiences.find(exp => exp.id === id);
-          if (!experience) continue;
-          fireAlert({
-            title: `${experience.name} reopened`,
-            body: 'Availability can return quickly after a reopening.',
-            tag: `${NOTIFICATION_TAG_NAMESPACE}reopened-${obsDate}-${id}`,
-          });
-        }
         const cov = recordCoverage(
           coverageRef.current,
           coverageKey(park.id, obsDate),
@@ -1347,21 +1309,8 @@ export default function AutopilotProvider({
       const { toAlert, alerted } = selectNewAlerts(hits, alertedRef.current);
       alertedRef.current = alerted;
 
-      for (const hit of toAlert) {
-        fireAlert({
-          title: `${hit.experience.name} is available`,
-          // The date, when it is not today. An alert reading only "Return time
-          // 11:05 AM", arriving at two in the morning, is read as this morning --
-          // and looking like a booking for today is the one thing a future-date
-          // find must never do.
-          body: forToday
-            ? `Return time ${formatTime(hit.returnTime)}`
-            : `Return time ${formatTime(hit.returnTime)} on ${formatDate(date, 'short')}`,
-          // Same tag per ride, so a repeat alert replaces rather than stacks.
-          tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-${date}-${hit.experience.id}`,
-        });
-      }
-
+      // Multi Pass availability stays on Today. It does not sound or notify:
+      // a poll that found a time is not a change that was made.
       const first = toAlert[0];
       if (first) {
         setLastHit({
@@ -2191,13 +2140,6 @@ export default function AutopilotProvider({
               !refusedAtTheDoor;
             if (unknown && outcome?.status === 'failed') {
               outcome = { ...outcome, unknown: true };
-              // Nothing more happens on this attraction until Plans show the
-              // result or someone clears it, so say so where it is heard.
-              fireAlert({
-                title: `No answer from Disney: ${experience.name}`,
-                body: `It may or may not have gone through. ${experience.name} is paused until Plans show it or you clear it in Activity.`,
-                tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-unknown-${date}-${experience.id}`,
-              });
             }
             if (lease) {
               try {
@@ -2411,25 +2353,13 @@ export default function AutopilotProvider({
           // Any change shifts eligibility across every experience at once via
           // party, tier and overlap limits, so the whole cache is invalid.
           cacheRef.current.clear();
-          fireAlert(
-            outcome.status === 'booked'
-              ? {
-                  title: `Booked ${experience.name}`,
-                  body: `Return time ${formatTime(outcome.returnTime)}`,
-                  tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-booked-${date}-${experience.id}`,
-                }
-              : outcome.status === 'modified'
-                ? {
-                    title: `Moved ${experience.name} earlier`,
-                    body: `${formatTime(outcome.from)} to ${formatTime(outcome.to)}`,
-                    tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-booked-${date}-${experience.id}`,
-                  }
-                : {
-                    title: `Swapped in ${experience.name}`,
-                    body: `Gave up ${outcome.replaced.name}; return ${formatTime(outcome.to)}`,
-                    tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-booked-${date}-${experience.id}`,
-                  }
-          );
+          if (outcome.status === 'modified' && loadAlertPrefs().onModify) {
+            fireAlert({
+              title: `Moved ${experience.name}`,
+              body: `${formatTime(outcome.from)} to ${formatTime(outcome.to)}`,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-moved-${date}-${experience.id}`,
+            });
+          }
           try {
             // Captured and applied, not just awaited: the loop below still has
             // to judge later hits in this same tick against what the party
@@ -2459,18 +2389,34 @@ export default function AutopilotProvider({
           if (notedThisTick.current.has(row.experienceId)) continue;
           noteRide(row.experienceId, row.name, row.message, row.level);
         }
+        const availableNow = new Set<string>();
+        for (const row of ill.alert) {
+          if (!row.key || row.key.startsWith('better|')) continue;
+          availableNow.add(row.experienceId);
+        }
+        if (loadAlertPrefs().onSingle) {
+          for (const id of availableNow) {
+            if (illAvailableRef.current.has(id)) continue;
+            const row = ill.alert.find(
+              item =>
+                item.experienceId === id &&
+                item.key &&
+                !item.key.startsWith('better|')
+            );
+            if (!row) continue;
+            fireAlert({
+              title: `${row.name}: Single LL`,
+              body: ILL_ALERT,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}ill-${date}-${id}`,
+            });
+          }
+        }
+        illAvailableRef.current = availableNow;
         for (const row of ill.alert) {
           if (!row.key) continue;
           nextSeen.add(row.key);
           if (seen.has(row.key)) continue;
-          const better = row.key?.startsWith('better|');
-          fireAlert({
-            title: better
-              ? `Better Single LL time: ${row.name}`
-              : `${row.name}: Single LL`,
-            body: better ? row.message : ILL_ALERT,
-            tag: `${NOTIFICATION_TAG_NAMESPACE}ill-${date}-${row.experienceId}`,
-          });
+          const better = row.key.startsWith('better|');
           const entry = {
             name: row.name,
             at: syncedParkTime(),
@@ -2610,11 +2556,6 @@ export default function AutopilotProvider({
           passkeyUnlockedForRef.current = date;
           cacheRef.current.clear();
           setPasskeyStatus('unlocked');
-          fireAlert({
-            title: 'Tier 1 limit lifted',
-            body: 'Your passkey is spent and Disney has lifted the Tier 1 limit for your party.',
-            tag: `${NOTIFICATION_TAG_NAMESPACE}passkey-${date}`,
-          });
         } else {
           setPasskeyStatus('waiting');
         }
@@ -2711,13 +2652,7 @@ export default function AutopilotProvider({
   useEffect(() => {
     if (status.mode !== 'stopped') return;
     void releaseScreenAwake(wakeLockOwner);
-    if (status.stopReason === 'goal') return;
-    fireAlert({
-      title: `${APP_NAME} has stopped`,
-      body: STOP_BODY[status.stopReason ?? 'failures'],
-      tag: `${NOTIFICATION_TAG_NAMESPACE}stopped-${parkDate()}`,
-    });
-  }, [status.mode, status.stopReason, wakeLockOwner]);
+  }, [status.mode, wakeLockOwner]);
 
   // Kept in the provider so every permission entry point updates the one
   // context value the rest of the UI reads. Calling this callback from a click

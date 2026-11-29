@@ -88,6 +88,33 @@ export default function Alerts() {
         </Button>
       </div>
 
+      <h2 className="mt-5 text-base font-bold">What triggers alerts</h2>
+      <p className="mt-1 text-sm text-gray-600">
+        The tone and ntfy fire only for these. An available Multi Pass does not.
+      </p>
+      <ul className="mt-2 space-y-2 text-sm">
+        <li>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={prefs.onModify}
+              onChange={() => save({ ...prefs, onModify: !prefs.onModify })}
+            />
+            A booked Lightning Lane is moved to a new time
+          </label>
+        </li>
+        <li>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={prefs.onSingle}
+              onChange={() => save({ ...prefs, onSingle: !prefs.onSingle })}
+            />
+            A watched Single Pass goes from unavailable to available
+          </label>
+        </li>
+      </ul>
+
       <h2 className="mt-5 text-base font-bold">Phone and watch</h2>
       <fieldset className="mt-2 space-y-2 text-sm">
         <legend className="sr-only">Alert method</legend>

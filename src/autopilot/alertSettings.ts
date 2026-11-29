@@ -20,6 +20,10 @@ export interface AlertPrefs {
   channel: AlertChannel;
   /** ntfy topic. Empty means phone alerts are not set up. */
   ntfyTopic: string;
+  /** Tone and ntfy when a booked Lightning Lane is moved to a new time. */
+  onModify: boolean;
+  /** Tone and ntfy when a watched Single Pass goes from unavailable to available. */
+  onSingle: boolean;
 }
 
 export const ALERT_PREFS_KEY = storageKey('alerts');
@@ -38,6 +42,8 @@ export const DEFAULT_ALERT_PREFS: AlertPrefs = {
   continuous: false,
   channel: 'auto',
   ntfyTopic: '',
+  onModify: true,
+  onSingle: true,
 };
 
 const TONES = new Set<string>(ALARM_TONES.map(tone => tone.id));
@@ -85,6 +91,10 @@ export function loadAlertPrefs(): AlertPrefs {
       continuous: stored?.continuous === true,
       channel,
       ntfyTopic,
+      // Missing means on. A phone that saved alerts before these switches
+      // existed keeps hearing the two events.
+      onModify: stored?.onModify !== false,
+      onSingle: stored?.onSingle !== false,
     };
   } catch {
     return { ...DEFAULT_ALERT_PREFS };

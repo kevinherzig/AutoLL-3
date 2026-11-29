@@ -14,6 +14,12 @@ describe('Alerts', () => {
     expect(screen.getByLabelText('Continuous tone')).not.toBeChecked();
     expect(screen.getByLabelText('Tone only')).toBeChecked();
     expect(screen.getByText(/silent switch mutes/)).toBeVisible();
+    expect(
+      screen.getByRole('checkbox', { name: /moved to a new time/ })
+    ).toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: /unavailable to available/ })
+    ).toBeChecked();
     fireEvent.click(
       screen.getByRole('button', { name: 'Generate private topic' })
     );

@@ -243,9 +243,7 @@ it('moves a booking whose answer was lost once Plans show it landed', async () =
   expect(quarantinedMutations()).toEqual([
     expect.objectContaining({ kind: 'book', guestIds: [mickey.id] }),
   ]);
-  expect(fireAlert).toHaveBeenCalledWith(
-    expect.objectContaining({ title: 'No answer from Disney: Buzz' })
-  );
+  expect(fireAlert).not.toHaveBeenCalled();
   // Plans showing it is what settles it, as the Plans provider does with
   // every read.
   await readPlans(plans.current);
