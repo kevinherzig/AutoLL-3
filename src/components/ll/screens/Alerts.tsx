@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { previewTone, testAlarm } from '@/autopilot/alert';
 import {
@@ -11,6 +11,7 @@ import {
   saveAlertPrefs,
 } from '@/autopilot/alertSettings';
 import { publishNtfy } from '@/autopilot/ntfy';
+import { copyToClipboard } from '@/clipboard';
 import Button from '@/components/Button';
 import Screen from '@/components/Screen';
 
@@ -23,6 +24,12 @@ export const ALERTS = 'Alerts';
 export default function Alerts() {
   const [prefs, setPrefs] = useState<AlertPrefs>(loadAlertPrefs);
   const [note, setNote] = useState('');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const channel = resolvedChannel(prefs);
   const selected = prefs.channel === 'auto' ? channel : prefs.channel;
   const save = (next: AlertPrefs) => {
@@ -147,19 +154,34 @@ export default function Alerts() {
           </label>
         ))}
       </fieldset>
-      <label className="mt-3 block text-sm">
-        ntfy topic
-        <input
-          className="mt-1 w-full rounded-sm border border-gray-400 px-2 py-1 font-mono text-sm"
-          value={prefs.ntfyTopic}
-          spellCheck={false}
-          autoCapitalize="none"
-          aria-label="ntfy topic"
-          onChange={event =>
-            save({ ...prefs, ntfyTopic: event.target.value.trim() })
-          }
-        />
-      </label>
+      <div className="mt-3 text-sm">
+        <label htmlFor="ntfy-topic">ntfy topic</label>
+        <div className="mt-1 flex items-center gap-2">
+          <input
+            id="ntfy-topic"
+            className="min-w-0 flex-1 rounded-sm border border-gray-400 px-2 py-1 font-mono text-sm"
+            value={prefs.ntfyTopic}
+            spellCheck={false}
+            autoCapitalize="none"
+            aria-label="ntfy topic"
+            onChange={event =>
+              save({ ...prefs, ntfyTopic: event.target.value.trim() })
+            }
+          />
+          <Button
+            type="small"
+            onClick={() => {
+              // Called from the tap, not from a sheet's outside-click handler,
+              // so the deferred backdrop dismiss does not see this click.
+              void copyToClipboard(prefs.ntfyTopic).then(ok => {
+                if (ok) setCopied(true);
+              });
+            }}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+      </div>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
           type="small"

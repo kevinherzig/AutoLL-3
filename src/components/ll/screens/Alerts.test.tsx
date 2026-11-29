@@ -1,11 +1,11 @@
-import { fireEvent, render, screen } from '@/testing';
+import { fireEvent, render, screen, waitFor } from '@/testing';
 
 import Alerts from './Alerts';
 
 describe('Alerts', () => {
   beforeEach(() => localStorage.clear());
 
-  it('offers the tones, a continuous switch, and ntfy setup', () => {
+  it('offers the tones, a continuous switch, and ntfy setup', async () => {
     render(<Alerts />);
     expect(screen.getByRole('heading', { name: 'Alerts' })).toBeInTheDocument();
     expect(screen.getByLabelText('Siren')).toBeChecked();
@@ -26,9 +26,20 @@ describe('Alerts', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Generate private topic' })
     );
-    expect(
-      (screen.getByLabelText('ntfy topic') as HTMLInputElement).value
-    ).toMatch(/^autoll3k-[a-z0-9]{22}$/);
+    const topic = (screen.getByLabelText('ntfy topic') as HTMLInputElement)
+      .value;
+    expect(topic).toMatch(/^autoll3k-[a-z0-9]{22}$/);
     expect(screen.getByRole('radio', { name: /^Both/ })).toBeChecked();
+
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(topic));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
+    );
   });
 });
