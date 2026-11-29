@@ -1,4 +1,5 @@
 import {
+  ALERT_PREFS_KEY,
   generateNtfyTopic,
   loadAlertPrefs,
   resolvedChannel,
@@ -36,6 +37,18 @@ describe('alert prefs', () => {
       ntfyTopic: 'autoll3k-abcdefghijklmnopqrstuv',
     });
     expect(resolvedChannel(loadAlertPrefs())).toBe('tone');
+  });
+
+  it('falls back to the defaults when the saved value is the wrong shape', () => {
+    localStorage.setItem(ALERT_PREFS_KEY, JSON.stringify('nope'));
+    expect(loadAlertPrefs()).toMatchObject({
+      tone: 'siren',
+      continuous: false,
+      channel: 'auto',
+      ntfyTopic: '',
+    });
+    localStorage.setItem(ALERT_PREFS_KEY, JSON.stringify(['siren']));
+    expect(loadAlertPrefs().tone).toBe('siren');
   });
 
   it('makes a private topic of the expected shape', () => {

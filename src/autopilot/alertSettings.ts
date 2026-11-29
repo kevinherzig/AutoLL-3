@@ -59,27 +59,36 @@ export function generateNtfyTopic(): string {
   return `autoll3k-${body}`;
 }
 
+function alertRecord(stored: unknown): Partial<AlertPrefs> | undefined {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return;
+  return stored as Partial<AlertPrefs>;
+}
+
 export function loadAlertPrefs(): AlertPrefs {
-  const stored = kvdb.get<Partial<AlertPrefs>>(ALERT_PREFS_KEY);
-  const tone =
-    stored?.tone && TONES.has(stored.tone)
-      ? stored.tone
-      : DEFAULT_ALERT_PREFS.tone;
-  const channel = (['tone', 'ntfy', 'both', 'auto'] as const).includes(
-    stored?.channel as AlertChannel
-  )
-    ? (stored!.channel as AlertChannel)
-    : 'auto';
-  const ntfyTopic =
-    typeof stored?.ntfyTopic === 'string' && validNtfyTopic(stored.ntfyTopic)
-      ? stored.ntfyTopic
-      : '';
-  return {
-    tone,
-    continuous: stored?.continuous === true,
-    channel,
-    ntfyTopic,
-  };
+  try {
+    const stored = alertRecord(kvdb.get<unknown>(ALERT_PREFS_KEY));
+    const tone =
+      stored?.tone && TONES.has(stored.tone)
+        ? stored.tone
+        : DEFAULT_ALERT_PREFS.tone;
+    const channel = (['tone', 'ntfy', 'both', 'auto'] as const).includes(
+      stored?.channel as AlertChannel
+    )
+      ? (stored!.channel as AlertChannel)
+      : 'auto';
+    const ntfyTopic =
+      typeof stored?.ntfyTopic === 'string' && validNtfyTopic(stored.ntfyTopic)
+        ? stored.ntfyTopic
+        : '';
+    return {
+      tone,
+      continuous: stored?.continuous === true,
+      channel,
+      ntfyTopic,
+    };
+  } catch {
+    return { ...DEFAULT_ALERT_PREFS };
+  }
 }
 
 export function saveAlertPrefs(prefs: AlertPrefs): void {

@@ -68,7 +68,108 @@ export function bundleMatchesFork(
 declare global {
   interface Window {
     __AUTOLL_BASE__?: string;
+    /** How many times this tab has replaced an upstream boot. Capped. */
+    __AUTOLL_UPSTREAM_RELOADS?: number;
   }
+}
+
+/**
+ * The upstream build Kevin still had on the first bookmarklet tap.
+ *
+ * Its menu footer is `AutoLL-3 · 4d756f2`. This fork's footer is `AutoLL-3K`
+ * plus its own revision, so the bare name and that revision identify the
+ * other bundle.
+ */
+export const UPSTREAM_BOOT_REV = '4d756f2';
+
+export function isUpstreamBuildLabel(label: string): boolean {
+  if (label.includes(UPSTREAM_BOOT_REV)) return true;
+  return /Build:\s*AutoLL-3(?!K)\b/.test(label);
+}
+
+/** Upstream's `applyAppIdentity` titles the tab `AutoLL-3` with no K. */
+export function isUpstreamDocument(doc: Document = document): boolean {
+  if (doc.title === 'AutoLL-3') return true;
+  const label =
+    doc.querySelector('[aria-label^="Build:"]')?.getAttribute('aria-label') ??
+    '';
+  return isUpstreamBuildLabel(label);
+}
+
+/**
+ * `document.close()` finishes whatever `document.open()` left running.
+ *
+ * Upstream's autoloader on `/vas/` opens a document and injects
+ * mbs1234.github.io bg1.js, and that bundle's `main` closes the stream.
+ * Closing it from here puts that half-written page back. These methods
+ * become no-ops so a late upstream script cannot do that.
+ */
+export function silenceDocumentWrite(doc: Document = document): void {
+  const open = (() => doc) as Document['open'];
+  try {
+    doc.open = open;
+    doc.write = () => {};
+    doc.writeln = () => {};
+    doc.close = () => {};
+  } catch {
+    // A locked document keeps the methods. The bookmarklet already tried.
+  }
+}
+
+/** Replace the page in place. `document.open` blanks iPhone Safari. */
+export function replaceDocumentWithFork(doc: Document = document): void {
+  const html = doc.documentElement;
+  while (html.firstChild) html.removeChild(html.firstChild);
+  const head = doc.createElement('head');
+  const body = doc.createElement('body');
+  html.appendChild(head);
+  html.appendChild(body);
+  const v = Date.now();
+  head.innerHTML =
+    `<meta charset="utf-8">` +
+    `<meta name="autoll-base" content="${FORK_BASE}">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<link rel="stylesheet" href="${FORK_BASE}bg1.css?v=${v}">`;
+  const note = doc.createElement('p');
+  note.id = 'autoll-boot';
+  note.textContent = 'Loading AutoLL-3K…';
+  body.appendChild(note);
+  const script = doc.createElement('script');
+  script.type = 'module';
+  script.src = `${FORK_BASE}bg1.js?v=${v}`;
+  head.appendChild(script);
+}
+
+/**
+ * If the upstream bundle painted this document, wipe it and load the fork.
+ *
+ * One replacement per tab. The autoloader's module has already evaluated, so
+ * it does not run again in the rebuilt page.
+ */
+/**
+ * Returns true when the upstream bundle already owned the document and a
+ * fork reload has been started. The caller must not paint over that.
+ */
+export function watchForUpstreamBuild(doc: Document = document): boolean {
+  const replace = () => {
+    if ((window.__AUTOLL_UPSTREAM_RELOADS ?? 0) >= 1) return false;
+    if (!isUpstreamDocument(doc)) return false;
+    window.__AUTOLL_UPSTREAM_RELOADS = 1;
+    silenceDocumentWrite(doc);
+    replaceDocumentWithFork(doc);
+    return true;
+  };
+  if (replace()) return true;
+  const observer = new MutationObserver(() => {
+    replace();
+  });
+  observer.observe(doc.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+  });
+  return false;
 }
 
 /**
@@ -89,19 +190,11 @@ export function ensureForkBoot(
   } catch {
     // Private mode can refuse sessionStorage. The bookmarklet already purged.
   }
+  silenceDocumentWrite(doc);
   const stamped = window.__AUTOLL_BASE__;
   const stampOk =
     !stamped || stamped === FORK_BASE || stamped === `${FORK_BASE}`;
   if (stampOk && bundleMatchesFork(scriptUrl)) return true;
-  const v = Date.now();
-  doc.open();
-  doc.write(
-    `<!doctype html><meta charset=utf-8><meta name=autoll-base content="${FORK_BASE}"><body>`
-  );
-  const script = doc.createElement('script');
-  script.type = 'module';
-  script.src = `${FORK_BASE}bg1.js?v=${v}`;
-  doc.head.appendChild(script);
-  doc.close();
+  replaceDocumentWithFork(doc);
   return false;
 }

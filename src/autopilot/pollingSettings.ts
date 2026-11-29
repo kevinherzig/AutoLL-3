@@ -219,7 +219,12 @@ function isOverride(value: unknown): value is PollingOverride {
 
 /** Saved paces, ignoring anything that is not one of the known rules. */
 export function loadPollingSettings(): PollingSettings {
-  const stored = kvdb.get<unknown>(POLLING_SETTINGS_KEY);
+  let stored: unknown;
+  try {
+    stored = kvdb.get<unknown>(POLLING_SETTINGS_KEY);
+  } catch {
+    return {};
+  }
   if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) {
     return {};
   }

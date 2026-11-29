@@ -16,9 +16,8 @@ export default {
     else localStorage.setItem(key, raw);
   },
   get<T = unknown>(key: StorageKey) {
-    const json = localStorage.getItem(key);
     try {
-      return JSON.parse(json ?? '') as T;
+      return JSON.parse(localStorage.getItem(key) ?? '') as T;
     } catch {
       return undefined;
     }
@@ -57,8 +56,52 @@ export default {
   },
 
   getDaily<T = unknown>(key: StorageKey) {
-    const { date, value } = this.get<DailyValue<T>>(key) ?? {};
-    return date === parkDate() ? value : undefined;
+    // A string, number, or array is a different generation of this key.
+    // Destructuring it used to throw during the first render and leave a
+    // blank page. Wrong shapes read as "nothing saved today".
+    const stored = this.get<unknown>(key);
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+      return undefined;
+    }
+    const { date, value } = stored as Partial<DailyValue<T>>;
+    try {
+      return date === parkDate() ? value : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+
+  /**
+   * Drop this build's keys only.
+   *
+   * `clear()` would also erase Disney's own entries in the same store. A
+   * startup failure offers this so a bad saved value can be discarded without
+   * that.
+   */
+  clearOwned(): string[] {
+    const dropped: string[] = [];
+    try {
+      for (const [key] of this.entries()) {
+        this.delete(key);
+        dropped.push(key);
+      }
+    } catch (error) {
+      console.error(error);
+    }
+    try {
+      const session: string[] = [];
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith(STORAGE_NAMESPACE)) session.push(key);
+      }
+      for (const key of session) {
+        sessionStorage.removeItem(key);
+        dropped.push(key);
+      }
+    } catch (error) {
+      console.error(error);
+    }
+    return dropped;
   },
 
   setDaily<T = unknown>(key: StorageKey, value: T) {

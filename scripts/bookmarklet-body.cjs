@@ -1,12 +1,20 @@
 /**
  * The bookmarklet installed from the setup page, before the page appends `()`.
  *
- * It has to run on the first tap. iOS Safari treats a javascript: bookmark
- * that returns a value as a navigation and puts the previous page back, which
- * is how a tab still holding the upstream build came back on tap one and this
- * fork only appeared on tap two. The setup page wraps the call in `void(...)`.
- * This body also closes the document it opens, loads the fork with a cache
- * bypass, and drops stored boot records that name another origin.
+ * The first tap used to paint upstream AutoLL-3 (footer 4d756f2). That build's
+ * autoloader on disneyworld.disney.go.com/vas/ calls document.open() and
+ * injects mbs1234.github.io/AutoLL-3/bg1.js, and both that bundle and this
+ * one used to call document.close(). close() finishes the autoloader's still
+ * open stream, so the page that comes back is upstream. The second tap ran
+ * after that stream was already closed, which is why only the second tap
+ * showed this fork.
+ *
+ * This body never opens or closes the document. It silences those methods,
+ * drops upstream boot records, rebuilds head and body, and if that footer
+ * shows up anyway it wipes the page and loads this fork again.
+ *
+ * iOS Safari also treats a javascript: bookmark that returns a value as a
+ * navigation. The setup page wraps the call in `void(...)`.
  *
  * @param {string} origin asset origin, with a trailing slash
  */
@@ -19,7 +27,7 @@ function bookmarkletBody(origin) {
   return `(() => {
     var u = '${origin}';
     var foreign = /mbs1234\\.github\\.io|joelface\\.github\\.io|github\\.io\\/(?:AutoLL-3|AutoLL-2|bg1)/;
-    var purge = function (store) {
+    var purgeStore = function (store) {
       try {
         var drop = [];
         var i = store.length;
@@ -35,43 +43,124 @@ function bookmarkletBody(origin) {
         drop.forEach(function (key) { store.removeItem(key); });
       } catch (e) {}
     };
-    purge(localStorage);
-    purge(sessionStorage);
+    var silence = function (d) {
+      try {
+        d.open = function () { return d; };
+        d.write = function () {};
+        d.writeln = function () {};
+        d.close = function () {};
+      } catch (e) {}
+    };
+    silence(document);
+    purgeStore(localStorage);
+    purgeStore(sessionStorage);
     try {
       caches && caches.keys && caches.keys().then(function (keys) {
-        keys.forEach(function (key) { if (foreign.test(key)) caches.delete(key); });
+        keys.forEach(function (key) {
+          if (foreign.test(key)) {
+            caches.delete(key);
+            return;
+          }
+          caches.open(key).then(function (cache) {
+            cache.keys().then(function (reqs) {
+              reqs.forEach(function (req) {
+                if (foreign.test(req.url)) cache.delete(req);
+              });
+            });
+          });
+        });
       });
     } catch (e) {}
     try {
       navigator.serviceWorker && navigator.serviceWorker.getRegistrations &&
         navigator.serviceWorker.getRegistrations().then(function (regs) {
           regs.forEach(function (reg) {
-            var script = (reg.active && reg.active.scriptURL) || '';
+            var script = (reg.active && reg.active.scriptURL) ||
+              (reg.waiting && reg.waiting.scriptURL) ||
+              (reg.installing && reg.installing.scriptURL) || '';
             if (foreign.test(script) && script.indexOf(u) !== 0) reg.unregister();
           });
         });
     } catch (e) {}
-    if (!origin.match(/https:\\/\\/.+\\.disney(?:\\.go)?\\.com/)) {
+    try {
+      indexedDB && indexedDB.databases && indexedDB.databases().then(function (dbs) {
+        dbs.forEach(function (db) {
+          var name = db.name || '';
+          if (foreign.test(name) || /bg1|autoll/i.test(name)) indexedDB.deleteDatabase(name);
+        });
+      });
+    } catch (e) {}
+    if (!/\\.disney(\\.go)?\\.com$/.test(location.hostname)) {
       location.href = u + 'start.html';
       return;
     }
     window.__AUTOLL_BASE__ = u;
+    var upstreamNow = function () {
+      if (document.title === 'AutoLL-3') return true;
+      var node = document.querySelector('[aria-label^="Build:"]');
+      var label = node ? node.getAttribute('aria-label') || '' : '';
+      if (label.indexOf('4d756f2') !== -1) return true;
+      if (label.indexOf('Build: AutoLL-3 ') === 0) return true;
+      var links = document.querySelectorAll('link');
+      for (var i = 0; i < links.length; i++) {
+        if (foreign.test(links[i].href || '')) return true;
+      }
+      return false;
+    };
     var load = function () {
       var v = Date.now();
       var d = document;
-      d.open();
-      d.write('<!doctype html><meta charset=utf-8><meta name=autoll-base content="' + u + '"><link rel=stylesheet href="' + u + 'bg1.css?v=' + v + '"><body>');
+      var h = d.documentElement;
+      var nodes = d.querySelectorAll('script,link');
+      for (var n = nodes.length - 1; n >= 0; n--) {
+        if (foreign.test(nodes[n].src || nodes[n].href || '') && nodes[n].parentNode) {
+          nodes[n].parentNode.removeChild(nodes[n]);
+        }
+      }
+      while (h.firstChild) h.removeChild(h.firstChild);
+      var hd = d.createElement('head');
+      var b = d.createElement('body');
+      h.appendChild(hd);
+      h.appendChild(b);
+      hd.innerHTML = '<meta charset=utf-8><meta name=autoll-base content="' + u + '"><meta name=viewport content="width=device-width,initial-scale=1"><link rel=stylesheet href="' + u + 'bg1.css?v=' + v + '">';
+      var bar = d.createElement('pre');
+      bar.id = 'autoll-boot';
+      bar.textContent = 'Loading AutoLL-3K…';
+      bar.setAttribute('style', 'margin:16px;font:16px/1.4 -apple-system,sans-serif;white-space:pre-wrap');
+      b.appendChild(bar);
+      window.addEventListener('error', function (event) {
+        bar.textContent += '\\n' + (event.message || event.error || 'error');
+      });
+      window.addEventListener('unhandledrejection', function (event) {
+        var reason = event.reason;
+        bar.textContent += '\\n' + (reason && (reason.stack || reason.message) || reason);
+      });
       var s = d.createElement('script');
       s.type = 'module';
       s.src = u + 'bg1.js?v=' + v;
-      (d.head || d.documentElement).appendChild(s);
-      d.close();
+      s.onerror = function () {
+        bar.textContent = 'AutoLL-3K could not load ' + s.src;
+      };
+      hd.appendChild(s);
+      if (!window.__AUTOLL_WATCH) {
+        window.__AUTOLL_WATCH = 1;
+        var reloads = 0;
+        new MutationObserver(function () {
+          if (!upstreamNow()) {
+            if (b.childNodes.length > 1 && bar.parentNode) bar.remove();
+            return;
+          }
+          if (reloads >= 1) {
+            bar.textContent = 'Upstream AutoLL-3 (4d756f2) is still running. Remove the AutoLL-3 autoloader userscript, then tap this bookmark again.';
+            return;
+          }
+          reloads += 1;
+          window.__AUTOLL_UPSTREAM_RELOADS = 1;
+          load();
+        }).observe(h, { subtree: true, childList: true, characterData: true, attributes: true });
+      }
     };
     load();
-    setTimeout(function () {
-      var meta = document.querySelector('meta[name=autoll-base]');
-      if (!meta || meta.content !== u) load();
-    }, 0);
   })`;
 }
 

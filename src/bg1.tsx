@@ -2,10 +2,23 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { applyAppIdentity } from './appIdentity';
-import { ensureForkBoot } from './bootOrigin';
+import {
+  ensureForkBoot,
+  silenceDocumentWrite,
+  watchForUpstreamBuild,
+} from './bootOrigin';
 import App from './components/App';
+import StartupErrorBoundary from './components/StartupError';
+import { installStartupGuards, paintStartupFailure } from './startupGuard';
 
-main();
+installStartupGuards();
+silenceDocumentWrite();
+
+try {
+  main();
+} catch (error) {
+  paintStartupFailure(error);
+}
 
 function main() {
   if (!document.body) {
@@ -14,14 +27,17 @@ function main() {
   }
 
   if (!ensureForkBoot(import.meta.url)) return;
-  document.close();
+  if (watchForUpstreamBuild()) return;
   addViewportMeta();
   applyAppIdentity();
   createAppRoot().render(
     <StrictMode>
-      <App />
+      <StartupErrorBoundary>
+        <App />
+      </StartupErrorBoundary>
     </StrictMode>
   );
+  document.getElementById('autoll-boot')?.remove();
 }
 
 function addViewportMeta() {

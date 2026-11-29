@@ -272,7 +272,11 @@ export function parseBound(value?: string): ParkTime | undefined {
 export function loadWatchList(
   key: WatchListKey = WATCHLIST_KEY
 ): WatchTarget[] {
-  return parseWatchList(kvdb.get(key));
+  try {
+    return parseWatchList(kvdb.get(key));
+  } catch {
+    return [];
+  }
 }
 
 /**
