@@ -15,15 +15,6 @@ const { bookmarkletBody } = createRequire(import.meta.url)(
 const path = 'dist/index.html';
 let html = readFileSync(path, 'utf8');
 
-html = html
-  .replace('<title>AutoLL-3 Setup</title>', '<title>AutoLL-3K Setup</title>')
-  .replace('alt="AutoLL-3"', 'alt="AutoLL-3K"')
-  .replace('What is AutoLL-3?', 'What is AutoLL-3K?')
-  .replace(
-    "document.title = 'AutoLL-3 Bookmarklet'",
-    "document.title = 'AutoLL-3K Bookmarklet'"
-  );
-
 const brandedOrigin = html.match(/var u = '(https:\/\/[^']+)'/)?.[1];
 if (!brandedOrigin) {
   console.error(`${path} bookmarklet has no asset origin to keep`);
@@ -126,6 +117,15 @@ html = once(
   });`,
   'the bookmarklet filler script'
 );
+
+html = html
+  .replaceAll('<title>AutoLL-3 Setup</title>', '<title>AutoLL-3K Setup</title>')
+  .replaceAll('alt="AutoLL-3"', 'alt="AutoLL-3K"')
+  .replaceAll('What is AutoLL-3?', 'What is AutoLL-3K?')
+  .replaceAll(
+    "document.title = 'AutoLL-3 Bookmarklet'",
+    "document.title = 'AutoLL-3K Bookmarklet'"
+  );
 
 writeFileSync(path, html);
 console.log('setup page: drag button shares the .bm-code bookmarklet');
