@@ -1,6 +1,7 @@
 import { ReactNode } from 'react';
 
 import { SKIP_TEXT } from '@/autopilot/events';
+import { ILL_ALERT } from '@/autopilot/ill';
 import { TimeSearchState } from '@/autopilot/useTimeSearch';
 import Disclosure from '@/components/Disclosure';
 import { Time } from '@/components/Time';
@@ -88,6 +89,14 @@ function Action({ entry }: { entry: BookingLogEntry }) {
         <>
           skipped <b>{entry.name}</b>
           {entry.detail ? `: ${SKIP_TEXT[entry.detail] ?? entry.detail}` : ''}
+        </>
+      );
+      break;
+    case 'ill':
+      description = (
+        <>
+          <b>{entry.name}</b>: {ILL_ALERT}
+          {entry.detail ? ` · ${entry.detail}` : ''}
         </>
       );
       break;

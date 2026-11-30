@@ -3,6 +3,7 @@ import { createContext } from 'react';
 import { AlertPermission } from '@/autopilot/alert';
 import { BookingLogStatus } from '@/autopilot/bookingStatus';
 import { DropSummary } from '@/autopilot/observe';
+import type { RideCheck } from '@/autopilot/rideStatus';
 import { PollerStatus } from '@/autopilot/usePoller';
 import { WatchTarget } from '@/autopilot/watchlist';
 import { ParkTime } from '@/datetime';
@@ -107,6 +108,20 @@ export interface AutopilotState {
   ) => void;
   /** Set a user-defined priority for this target within its day plan. */
   setTargetRank: (experienceId: string, rank?: number) => void;
+  /**
+   * Watch this attraction's Single Lightning Lane. Alert only: nothing is
+   * bought. An existing Multi Pass watch for the same ride keeps its flags.
+   */
+  watchIll: (experienceId: string, name?: string) => void;
+  /** Stop the Single LL watch. A target that only existed for it is removed. */
+  stopIll: (experienceId: string) => void;
+  /** Dollars. Omit to clear the cap. */
+  setIllMaxPrice: (experienceId: string, dollars?: number) => void;
+  /**
+   * Minutes earlier a new Single LL return must be. Omit to use the 30-minute
+   * bar. The scan never requires more than 30.
+   */
+  setIllImprovement: (experienceId: string, minutes?: number) => void;
   /** Mark an easy early target as the day's optional passkey. */
   togglePasskey: (experienceId: string) => void;
   /** Whether Disney has confirmed the Tier 1 limit is lifted for the selected party. */
@@ -151,6 +166,11 @@ export interface AutopilotState {
    */
   lastSkip?: Skip;
   /**
+   * Latest outcome of each watched ride since this run started, keyed by
+   * experience id. Absent until the provider has considered that ride.
+   */
+  rideChecks?: Record<string, RideCheck>;
+  /**
    * What the poller has learned about when drops really happen, per
    * attraction, checked against the hardcoded schedule. Accumulates across
    * visits; only meaningful while watching today's date.
@@ -176,6 +196,10 @@ export default createContext<AutopilotState>({
   toggleAutoSwap: () => undefined,
   setTargetWindow: () => undefined,
   setTargetRank: () => undefined,
+  watchIll: () => undefined,
+  stopIll: () => undefined,
+  setIllMaxPrice: () => undefined,
+  setIllImprovement: () => undefined,
   togglePasskey: () => undefined,
   passkeyStatus: 'off',
   notifications: 'unsupported',

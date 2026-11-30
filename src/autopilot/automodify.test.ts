@@ -13,9 +13,10 @@ import {
   findSameReservation,
   improvementBar,
   improvementMinutes,
+  planModify,
   shouldModify,
 } from './automodify';
-import { WatchTarget } from './watchlist';
+import { WatchTarget, earliestInWindow } from './watchlist';
 
 const BZ = '80010114';
 const DB = '80010129';
@@ -499,6 +500,26 @@ describe('attemptAutoModify()', () => {
     expect(d.book).not.toHaveBeenCalled();
   });
 
+  it('modifies to the earliest slot inside 4:30–5:30 PM when the offer comes back earlier', async () => {
+    const window = target({ after: at(16, 30), before: at(17, 30) });
+    const d = deps({
+      createModifyOffer: jest.fn(async () => offerAt(at(14))),
+      shiftIntoWindow: jest.fn(async () => {
+        const pick = earliestInWindow([at(14), at(16, 45), at(17, 15)], window);
+        return pick ? offerAt(pick) : undefined;
+      }),
+    });
+    const result = await attemptAutoModify(
+      window,
+      experience,
+      existingLL(at(12)),
+      at(16, 30),
+      d
+    );
+    expect(result).toMatchObject({ status: 'modified', to: at(16, 45) });
+    expect(d.book).toHaveBeenCalled();
+  });
+
   it('leaves a refused attraction retryable', async () => {
     const d = deps({ createModifyOffer: jest.fn(async () => offerAt(at(21))) });
     await attemptAutoModify(
@@ -629,6 +650,79 @@ describe('improvementBar()', () => {
   });
 });
 
+describe('moving into a later window', () => {
+  const window = () => target({ after: at(16), before: at(18) });
+
+  it('moves a 9:00 hold to a 4:10 offer inside 4:00–6:00', async () => {
+    const plan = planModify(window(), at(9), at(9));
+    expect(plan).toEqual({ action: 'ask', time: at(16), entering: true });
+    const outcome = await attemptAutoModify(
+      window(),
+      experience,
+      existingLL(at(9)),
+      at(16),
+      deps({ createModifyOffer: jest.fn(async () => offerAt(at(16, 10))) })
+    );
+    expect(outcome).toMatchObject({ status: 'modified', to: at(16, 10) });
+  });
+
+  it('moves an in-window 4:30 hold earlier to 4:05, and not outside or later', () => {
+    const held = existingLL(at(16, 30));
+    expect(
+      shouldModify(window(), held, at(16, 5), new AutoBookLedger(DATE)).ok
+    ).toBe(true);
+    expect(
+      shouldModify(window(), held, at(15, 30), new AutoBookLedger(DATE))
+    ).toEqual({
+      ok: false,
+      reason: 'offer-outside-window',
+    });
+    expect(
+      shouldModify(window(), held, at(18, 30), new AutoBookLedger(DATE))
+    ).toEqual({
+      ok: false,
+      reason: 'offer-outside-window',
+    });
+    expect(planModify(window(), at(16, 30), at(17))).toEqual({
+      action: 'skip',
+      reason: 'not-an-improvement',
+    });
+  });
+
+  it('keeps earlier-only when no window is set', () => {
+    expect(
+      shouldModify(
+        target(),
+        existingLL(at(11)),
+        at(10),
+        new AutoBookLedger(DATE)
+      ).ok
+    ).toBe(true);
+    expect(
+      shouldModify(
+        target(),
+        existingLL(at(11)),
+        at(12),
+        new AutoBookLedger(DATE)
+      )
+    ).toEqual({
+      ok: false,
+      reason: 'not-an-improvement',
+    });
+    expect(planModify(target(), at(9), at(9))).toEqual({
+      action: 'skip',
+      reason: 'not-an-improvement',
+    });
+  });
+
+  it('says there is no in-window time when the tipboard is past the window', () => {
+    expect(planModify(window(), at(9), at(19))).toEqual({
+      action: 'skip',
+      reason: 'no-time-in-window',
+    });
+  });
+});
+
 describe('a targeted modify', () => {
   const held = existingLL(at(11, 20));
   const windowed = (rest: Partial<WatchTarget> = {}) =>
@@ -647,10 +741,12 @@ describe('a targeted modify', () => {
     ).toMatchObject({ ok: true });
   });
 
-  it('still refuses the same gain without a named bar', () => {
+  it('moves into the window even when that time is later', () => {
+    // 11:20 is past the 11:15 end. 11:00 is inside, and later-than-held is
+    // the point: the window is the goal, not "as early as possible".
     expect(
       shouldModify(windowed(), held, at(11), new AutoBookLedger(DATE))
-    ).toMatchObject({ ok: false, reason: 'not-an-improvement' });
+    ).toMatchObject({ ok: true });
   });
 
   // The bounds decide what is wanted, not the bar. A time outside them is
@@ -666,9 +762,9 @@ describe('a targeted modify', () => {
     ).toMatchObject({ ok: false, reason: 'offer-outside-window' });
   });
 
-  // Direction is still the bar's job, and one minute is still positive: a
-  // later time can never clear it, whatever the window admits.
-  it('never moves to a later time', () => {
+  // Once the pass is inside the window, later is not a move, even when the
+  // later time is still inside.
+  it('never moves later once the return is inside the window', () => {
     expect(
       shouldModify(
         target({

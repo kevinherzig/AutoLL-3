@@ -3,18 +3,22 @@ import { use, useMemo, useRef, useState } from 'react';
 import { authStore } from '@/api/auth';
 import { APP_NAME, BUILD_REV } from '@/appIdentity';
 import { describeLastBackup, lastBackupAt } from '@/autopilot/backup';
+import AppMark from '@/components/AppMark';
 import Overlay from '@/components/Overlay';
 import NavContext from '@/contexts/NavContext';
 // import NewsIcon from '@/icons/NewsIcon';
 import BackupIcon from '@/icons/BackupIcon';
 // import News from '@/components/screens/News';
 
+import ClockIcon from '@/icons/ClockIcon';
 import ExitIcon from '@/icons/ExitIcon';
 import SettingsIcon from '@/icons/SettingsIcon';
 import UserIcon from '@/icons/UserIcon';
 
+import Alerts from '../Alerts';
 import BackupRestore from '../BackupRestore';
 import PartySelector from '../PartySelector';
+import Polling from '../Polling';
 import { describeSession } from './describeSession';
 
 export default function SettingsButton() {
@@ -35,6 +39,16 @@ export default function SettingsButton() {
         text: 'Backup and Restore',
         icon: <BackupIcon />,
         action: () => goTo(<BackupRestore />),
+      },
+      {
+        text: 'Polling',
+        icon: <ClockIcon />,
+        action: () => goTo(<Polling />),
+      },
+      {
+        text: 'Alerts',
+        icon: <SettingsIcon />,
+        action: () => goTo(<Alerts />),
       },
       {
         text: 'Log Out',
@@ -123,7 +137,7 @@ export default function SettingsButton() {
               className="px-4 text-center text-sm text-gray-500"
               aria-label={`Build: ${APP_NAME} ${BUILD_REV}`}
             >
-              {APP_NAME} · {BUILD_REV}
+              <AppMark /> · {BUILD_REV}
             </li>
           </ul>
         </Overlay>

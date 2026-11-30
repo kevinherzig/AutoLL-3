@@ -1,11 +1,11 @@
 import { use, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { LLMP, isLLMP } from '@/api/itinerary';
 import {
   AudioStatus,
   audioStatus,
   subscribeAudioStatus,
 } from '@/autopilot/alert';
-import { syncedParkTimeAt } from '@/autopilot/schedule';
 import { modeText } from '@/autopilot/status';
 import {
   ScreenAwakeStatus,
@@ -13,9 +13,12 @@ import {
   subscribeScreenAwakeStatus,
 } from '@/autopilot/wakelock';
 import { targetActs } from '@/autopilot/watchlist';
-import { Time } from '@/components/Time';
+import BookingDateContext from '@/contexts/BookingDateContext';
+import ParkContext from '@/contexts/ParkContext';
+import PlansContext from '@/contexts/PlansContext';
 import TopAutopilotContext from '@/contexts/TopAutopilotContext';
 
+import PocketScan from './PocketScan';
 import {
   BOX_POSITIONS,
   INITIAL,
@@ -127,6 +130,11 @@ export default function PocketShield({
   search?: PocketSearchStore;
 }) {
   const autopilot = use(TopAutopilotContext);
+  const { park } = use(ParkContext);
+  const { bookingDate } = use(BookingDateContext);
+  const { plans } = use(PlansContext);
+  const held = plans.filter((booking): booking is LLMP => isLLMP(booking));
+  const parkName = typeof park?.name === 'string' ? park.name : undefined;
   const search = useSyncExternalStore(
     searchStore?.subscribe ?? NO_UPDATES,
     searchStore?.get ?? NO_SEARCH,
@@ -301,7 +309,7 @@ export default function PocketShield({
       onClick={missByClick}
       data-testid="pocket-shield"
     >
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center overflow-hidden px-4 pb-3 pt-5 text-center">
         {search ? (
           <>
             {search.state !== 'running' && (
@@ -363,30 +371,37 @@ export default function PocketShield({
                   : 'Autopilot stopped after repeated errors and is no longer checking.'}{' '}
               Lift the shield and start it again.
             </p>
+            {autopilot && (
+              <div className="mt-4 w-full">
+                <PocketScan
+                  autopilot={autopilot}
+                  parkName={parkName}
+                  bookingDate={bookingDate}
+                  held={held}
+                  compact
+                />
+              </div>
+            )}
           </>
         ) : (
           <>
-            <div className="text-4xl font-bold">
-              {autopilot ? modeText(autopilot.status) : modeText({ mode })}
-            </div>
-            {/* Still running, so not the alarm above: Disney asked it to wait,
-                and it carries on by itself at this time. */}
-            {mode === 'waiting' &&
-              autopilot?.status.waitUntil !== undefined && (
-                <div className="mt-1 text-lg text-amber-200">
-                  Checking again at{' '}
-                  <Time time={syncedParkTimeAt(autopilot.status.waitUntil)} />
-                </div>
-              )}
-            <div className="mt-3 text-lg text-gray-300">
+            {autopilot ? (
+              <PocketScan
+                autopilot={autopilot}
+                parkName={parkName}
+                bookingDate={bookingDate}
+                held={held}
+              />
+            ) : (
+              <div className="text-3xl font-bold">{modeText({ mode })}</div>
+            )}
+            <div className="mt-1 text-sm text-gray-200">
               {armed} armed
-              {autopilot?.dryRun ? ' · Dry run' : ''}
-            </div>
-            <div className="mt-1 text-lg text-gray-300">
+              {autopilot?.dryRun ? ' · Dry run' : ''} ·{' '}
               {autopilot?.bookedCount ?? 0} booked today
             </div>
             <div
-              className={`mt-3 text-sm ${
+              className={`mt-1 text-sm ${
                 alertChannelsHealthy
                   ? 'text-gray-400'
                   : 'font-semibold text-red-300'
@@ -398,12 +413,12 @@ export default function PocketShield({
           </>
         )}
         {wideInProgress ? (
-          <p className="mt-10 text-sm text-gray-300">
+          <p className="mt-4 text-sm text-gray-300">
             Keep using one fingertip and follow the moving box. {remaining} more{' '}
             {remaining === 1 ? 'tap' : 'taps'} to unlock.
           </p>
         ) : (
-          <p className="mt-10 text-sm text-gray-400">
+          <p className="mt-4 text-sm text-gray-400">
             Screen guarded. Tap the box {remaining} more{' '}
             {remaining === 1 ? 'time' : 'times'} to unlock.
           </p>

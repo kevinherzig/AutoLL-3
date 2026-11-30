@@ -13,14 +13,18 @@ export const PARTY_IDS_KEY = storageKey('genie.partyIds');
 
 /** Whatever is saved, or an empty list. Never throws on a mangled value. */
 export function loadSavedPartyIds(): string[] {
-  const ids = kvdb.get<string[]>(PARTY_IDS_KEY);
-  return Array.isArray(ids)
-    ? [
-        ...new Set(
-          ids.filter((id): id is string => typeof id === 'string' && !!id)
-        ),
-      ]
-    : [];
+  try {
+    const ids = kvdb.get<unknown>(PARTY_IDS_KEY);
+    return Array.isArray(ids)
+      ? [
+          ...new Set(
+            ids.filter((id): id is string => typeof id === 'string' && !!id)
+          ),
+        ]
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 let lastIdentity = '';

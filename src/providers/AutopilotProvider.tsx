@@ -21,6 +21,7 @@ import {
   rearmAudio,
   requestAlertPermission,
 } from '@/autopilot/alert';
+import { loadAlertPrefs } from '@/autopilot/alertSettings';
 import {
   ActionKind,
   AutoBookLedger,
@@ -36,7 +37,9 @@ import {
   attemptAutoModify,
   findExistingLL,
   findPartyLL,
+  planModify,
   shouldModify,
+  windowLabel,
 } from '@/autopilot/automodify';
 import {
   MAX_HELD_MP,
@@ -48,6 +51,21 @@ import {
   slotOccupancy,
 } from '@/autopilot/autoswap';
 import { addLogEntry, describeFailure } from '@/autopilot/bookinglog';
+import { explainIneligible, partyForModify } from '@/autopilot/eligibility';
+import { skipText } from '@/autopilot/events';
+import {
+  ILL_ALERT,
+  heldSingleLL,
+  heldSinglePasses,
+  scanIll,
+} from '@/autopilot/ill';
+import {
+  attemptSinglePassModify,
+  betterSinglePassAlert,
+  singlePassModifyDue,
+  singlePassModifyLogDetail,
+  singlePassTimeIsWanted,
+} from '@/autopilot/illModify';
 import {
   activeScheduledDropTimes,
   learnedDropTimes,
@@ -82,7 +100,6 @@ import {
   baselineUsable,
   coverageKey,
   detectDropEvents,
-  detectReopenings,
   loadCoverage,
   loadDropEvents,
   loadWatchedDays,
@@ -119,8 +136,9 @@ import {
   subscribePushback,
   throttleWaitMs,
 } from '@/autopilot/pushback';
+import { RideCheck, messageForLog } from '@/autopilot/rideStatus';
 import { markRunning } from '@/autopilot/running';
-import { syncedParkTime, syncedParkTimeAt } from '@/autopilot/schedule';
+import { syncedParkTime } from '@/autopilot/schedule';
 import {
   COMMIT_TTL_MS,
   CommittedReturn,
@@ -139,11 +157,7 @@ import {
   saveSettings,
   saveSkipTally,
 } from '@/autopilot/storage';
-import usePoller, {
-  PollerStop,
-  PollerWait,
-  StopReason,
-} from '@/autopilot/usePoller';
+import usePoller, { PollerStop, PollerWait } from '@/autopilot/usePoller';
 import { holdScreenAwake, releaseScreenAwake } from '@/autopilot/wakelock';
 import {
   WATCHLIST_KEY,
@@ -155,8 +169,11 @@ import {
   parseBound,
   saveWatchList,
   selectNewAlerts,
+  shiftOfferIntoWindow,
   targetActs,
   targetApplies,
+  windowAskTime,
+  windowStatus,
 } from '@/autopilot/watchlist';
 import AutopilotContext, {
   AutopilotHit,
@@ -168,13 +185,7 @@ import ClientsContext from '@/contexts/ClientsContext';
 import ExperiencesContext from '@/contexts/ExperiencesContext';
 import ParkContext from '@/contexts/ParkContext';
 import PlansContext from '@/contexts/PlansContext';
-import {
-  ParkTime,
-  formatDate,
-  formatTime,
-  modifyDate,
-  parkDate,
-} from '@/datetime';
+import { ParkTime, formatTime, modifyDate, parkDate } from '@/datetime';
 import {
   loadSavedPartyIds,
   savedPartyScope,
@@ -208,21 +219,6 @@ const REFUSED_TEXT = 'Disney refused a request';
 const THROTTLED_TEXT = 'Disney asked to slow down';
 const SESSION_TEXT = 'Searched for ten minutes with nothing booked';
 const GOAL_TEXT = 'Holding a time inside the window asked for';
-
-/**
- * The stop alert's body, by why the run stopped. A search that stopped at its
- * goal raises none: the booking or move that met it had its own alert.
- */
-const STOP_BODY: Record<Exclude<StopReason, 'goal'>, string> = {
-  failures:
-    'Repeated errors, so it is no longer checking for Lightning Lanes. Open it and start it again.',
-  refused:
-    'Disney refused a request, so everything has stopped. You can start again, but give it a while first.',
-  throttled:
-    'Disney asked it to slow down, so it has stopped. You can start again early, but it may ask again.',
-  session:
-    'It searched for ten minutes with nothing booked. Take a break before starting again.',
-};
 
 /**
  * How often to check whether the park day has turned under a mounted provider.
@@ -317,6 +313,9 @@ export default function AutopilotProvider({
   const [lastSkip, setLastSkip] = useState<Skip | undefined>(
     () => loadSkipTally(watchListKey).last
   );
+  const [rideChecks, setRideChecks] = useState<Record<string, RideCheck>>({});
+  /** Experience ids already given an outcome during the tick now running. */
+  const notedThisTick = useRef(new Set<string>());
   useEffect(() => {
     saveSkipTally(watchListKey, {
       counts: skipCounts,
@@ -360,6 +359,12 @@ export default function AutopilotProvider({
   const retryAtRef = useRef(new Map<string, number>());
 
   const alertedRef = useRef<ReadonlySet<string>>(new Set());
+  /** Single LL offers already logged this run, keyed by ride, time, and price. */
+  const illSeenRef = useRef<Set<string>>(new Set());
+  /** Single Pass rides that were available on the previous poll. */
+  const illAvailableRef = useRef<Set<string>>(new Set());
+  /** When each Single Pass booking was last sent to the modify API. */
+  const illModifyAtRef = useRef(new Map<string, number>());
   const tickCountRef = useRef(0);
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
@@ -564,6 +569,8 @@ export default function AutopilotProvider({
       setBookingLog(loadBookingLog());
       setSkipCounts({});
       setLastSkip(undefined);
+      setRideChecks({});
+      illSeenRef.current = new Set();
       disable();
     };
     const timer = setInterval(follow, PARK_DAY_CHECK_MS);
@@ -643,12 +650,52 @@ export default function AutopilotProvider({
    *
    * Re-entrant for the holder, so a search renews rather than fighting itself.
    */
-  const bumpSkip = useCallback((reason: string, name?: string) => {
-    setSkipCounts(prev => ({ ...prev, [reason]: (prev[reason] ?? 0) + 1 }));
-    // The newest skip is kept singly, by name. The counts say why nothing was
-    // booked over a morning; this says what just happened.
-    if (name) setLastSkip({ name, reason, at: syncedParkTime() });
-  }, []);
+  const noteRide = useCallback(
+    (
+      experienceId: string,
+      name: string,
+      message: string,
+      level: RideCheck['level']
+    ) => {
+      notedThisTick.current.add(experienceId);
+      const at = syncedParkTime();
+      setRideChecks(prev => {
+        const prior = prev[experienceId];
+        return {
+          ...prev,
+          [experienceId]: {
+            experienceId,
+            name,
+            at,
+            message,
+            level,
+            checks: (prior?.checks ?? 0) + 1,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const bumpSkip = useCallback(
+    (reason: string, name?: string, experienceId?: string, detail?: string) => {
+      setSkipCounts(prev => ({ ...prev, [reason]: (prev[reason] ?? 0) + 1 }));
+      // The newest skip is kept singly, by name. The counts say why nothing was
+      // booked over a morning; this says what just happened. The per-ride
+      // record is what lets Today show every target, not only this one.
+      if (name) setLastSkip({ name, reason, at: syncedParkTime() });
+      if (name && experienceId) {
+        const why = skipText(reason);
+        noteRide(
+          experienceId,
+          name,
+          detail ? `Skipped: ${why} — ${detail}` : `Skipped: ${why}`,
+          'info'
+        );
+      }
+    },
+    [noteRide]
+  );
 
   const clock = useCallback(
     () => ({ ms: syncedNow(), time: syncedParkTime() }),
@@ -688,7 +735,8 @@ export default function AutopilotProvider({
   const logOutcome = useCallback(
     (
       name: string,
-      outcome: AutoBookOutcome | ModifyOutcome | SwapOutcome | DryRunOutcome
+      outcome: AutoBookOutcome | ModifyOutcome | SwapOutcome | DryRunOutcome,
+      experienceId?: string
     ) => {
       const entry: BookingLogEntry = {
         name,
@@ -737,8 +785,12 @@ export default function AutopilotProvider({
       };
       setBookingLog(prev => addLogEntry(prev, entry));
       setSessionLog(prev => addLogEntry(prev, entry));
+      if (experienceId) {
+        const described = messageForLog(entry);
+        noteRide(experienceId, name, described.message, described.level);
+      }
     },
-    []
+    [noteRide]
   );
 
   const onTick = useCallback(
@@ -747,6 +799,7 @@ export default function AutopilotProvider({
       // late action therefore gets less time, not a fresh window that can run
       // beyond the tick which authorised it.
       const tickStartedAt = Date.now();
+      notedThisTick.current.clear();
       const partyScope = savedPartyScope();
       const partyIds = loadSavedPartyIds();
       // A refusal since this run started, from any routine, ends it. The
@@ -784,11 +837,6 @@ export default function AutopilotProvider({
           pushback.retryAfterMs
         );
         const until = Date.now() + waitMs;
-        fireAlert({
-          title: `${APP_NAME} is waiting`,
-          body: `Disney asked it to slow down, so it checks again at ${formatTime(syncedParkTimeAt(until))}. It is still on and still armed.`,
-          tag: `${NOTIFICATION_TAG_NAMESPACE}throttled-${parkDate()}`,
-        });
         throw new PollerWait(until, THROTTLED_TEXT);
       };
       // Disney pushing back anywhere in the per-attraction loop below: the
@@ -957,7 +1005,6 @@ export default function AutopilotProvider({
         const baseline = baselineUsable(snapshotAtRef.current, observedMs)
           ? snapshotRef.current
           : new Map();
-        const reopened = detectReopenings(baseline, next, watchedIds);
         const events = detectDropEvents(
           baseline,
           next,
@@ -967,15 +1014,6 @@ export default function AutopilotProvider({
         );
         snapshotRef.current = next;
         snapshotAtRef.current = observedMs;
-        for (const id of reopened) {
-          const experience = experiences.find(exp => exp.id === id);
-          if (!experience) continue;
-          fireAlert({
-            title: `${experience.name} reopened`,
-            body: 'Availability can return quickly after a reopening.',
-            tag: `${NOTIFICATION_TAG_NAMESPACE}reopened-${obsDate}-${id}`,
-          });
-        }
         const cov = recordCoverage(
           coverageRef.current,
           coverageKey(park.id, obsDate),
@@ -1288,21 +1326,8 @@ export default function AutopilotProvider({
       const { toAlert, alerted } = selectNewAlerts(hits, alertedRef.current);
       alertedRef.current = alerted;
 
-      for (const hit of toAlert) {
-        fireAlert({
-          title: `${hit.experience.name} is available`,
-          // The date, when it is not today. An alert reading only "Return time
-          // 11:05 AM", arriving at two in the morning, is read as this morning --
-          // and looking like a booking for today is the one thing a future-date
-          // find must never do.
-          body: forToday
-            ? `Return time ${formatTime(hit.returnTime)}`
-            : `Return time ${formatTime(hit.returnTime)} on ${formatDate(date, 'short')}`,
-          // Same tag per ride, so a repeat alert replaces rather than stacks.
-          tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-${date}-${hit.experience.id}`,
-        });
-      }
-
+      // Multi Pass availability stays on Today. It does not sound or notify:
+      // a poll that found a time is not a change that was made.
       const first = toAlert[0];
       if (first) {
         setLastHit({
@@ -1349,6 +1374,7 @@ export default function AutopilotProvider({
       // constrains what the next can be, so when two attractions drop in the
       // same tick the order is the decision, not an implementation detail.
       const passkeyActive = activeTargets.some(target => target.passkey);
+      let rideScanComplete = true;
       for (const hit of orderByPriority(
         hits,
         forToday && passkeyActive && !redeemedToday
@@ -1410,7 +1436,7 @@ export default function AutopilotProvider({
         // More than one reservation for it, and the saved party does not say
         // which is to move. Not a booking either: one is already held.
         if (heldForParty === 'several') {
-          bumpSkip('several-held', experience.name);
+          bumpSkip('several-held', experience.name, experience.id);
           continue;
         }
         const existing = heldForParty;
@@ -1430,7 +1456,7 @@ export default function AutopilotProvider({
           !wantsSwap &&
           cannotBook(partyFullness)
         ) {
-          bumpSkip('slots-full', experience.name);
+          bumpSkip('slots-full', experience.name, experience.id);
           continue;
         }
         // On this tick's date, not whatever date a newer overlapping tick has
@@ -1507,18 +1533,49 @@ export default function AutopilotProvider({
         const blockedBy =
           partyIds.length || existing ? attemptBlocker() : undefined;
         if (blockedBy) {
-          bumpSkip(blockedBy, experience.name);
+          bumpSkip(blockedBy, experience.name, experience.id);
           continue;
         }
         if (kind === 'modify' && !wantsModify) continue;
         if (kind === 'book' && !wantsBook) continue;
+        // A held return outside the window is not "already better". Ask for
+        // the earliest time that can land inside it, or say there isn't one.
+        const modifyPlan =
+          kind === 'modify' && existing
+            ? planModify(target, existing.start.time, hit.returnTime)
+            : undefined;
+        if (modifyPlan?.action === 'skip') {
+          bumpSkip(
+            modifyPlan.reason,
+            experience.name,
+            experience.id,
+            modifyPlan.reason === 'no-time-in-window'
+              ? windowLabel(target)
+              : undefined
+          );
+          continue;
+        }
+        let candidateTime =
+          modifyPlan?.action === 'ask' ? modifyPlan.time : hit.returnTime;
 
-        // The window gates acting, not alerting: `matchWatchList` reports every
-        // available match and flags it, so an out-of-window time is still worth
-        // a notification. Modifying re-checks the window itself, against the
-        // real target rather than the one book-then-move strips.
-        if (kind !== 'modify' && !hit.inWindow) {
-          bumpSkip('outside-window', experience.name);
+        // The tipboard only advertises its earliest return. Treating that one
+        // time as the whole answer skipped a booking whenever it fell before
+        // the window, even with a later slot open inside it. A new booking
+        // asks for the window's start instead, and the offer is then moved
+        // to the earliest slot that actually sits inside. A swap still waits
+        // for an advertised time inside the window. Modifying re-checks the
+        // window itself, against the real target rather than the one
+        // book-then-move strips.
+        if (kind === 'book' && !hit.inWindow) {
+          const ask = windowAskTime(target, hit.returnTime);
+          if (!ask) {
+            bumpSkip('outside-window', experience.name, experience.id);
+            continue;
+          }
+          candidateTime = ask;
+          noteRide(experience.id, experience.name, windowStatus(ask), 'info');
+        } else if (kind !== 'modify' && !hit.inWindow) {
+          bumpSkip('outside-window', experience.name, experience.id);
           continue;
         }
 
@@ -1529,9 +1586,9 @@ export default function AutopilotProvider({
         if (
           (partyIds.length || existing) &&
           kind !== 'swap' &&
-          clashes(hit.returnTime, undefined, existing)
+          clashes(candidateTime, undefined, existing)
         ) {
-          bumpSkip('overlaps-plans', experience.name);
+          bumpSkip('overlaps-plans', experience.name, experience.id);
           continue;
         }
 
@@ -1539,9 +1596,13 @@ export default function AutopilotProvider({
         // other guard has passed. Without this the tick already running would
         // carry on and book after the user had stopped it, which is the one
         // thing a stop button cannot do.
-        if (stale()) break;
+        if (stale()) {
+          rideScanComplete = false;
+          break;
+        }
 
         let outcome: AutoBookOutcome | ModifyOutcome | SwapOutcome | undefined;
+        let noEligibleDetail: string | undefined;
         // Which call the failure below came from, so a refused eligibility
         // fetch is not also reported against a `book` that never went out.
         let eligibilityFailed = false;
@@ -1571,7 +1632,7 @@ export default function AutopilotProvider({
             ).map(g => g.id);
             const fullness = groupFullness(group);
             if (!wantsSwap && cannotBook(fullness)) {
-              bumpSkip('slots-full', experience.name);
+              bumpSkip('slots-full', experience.name, experience.id);
               continue;
             }
             const decided: ActionKind =
@@ -1582,7 +1643,7 @@ export default function AutopilotProvider({
               kind = decided;
               const blocked = attemptBlocker();
               if (blocked) {
-                bumpSkip(blocked, experience.name);
+                bumpSkip(blocked, experience.name, experience.id);
                 continue;
               }
             }
@@ -1592,20 +1653,58 @@ export default function AutopilotProvider({
               (provisionalKind === 'swap' || !partyIds.length) &&
               clashes(hit.returnTime, undefined)
             ) {
-              bumpSkip('overlaps-plans', experience.name);
+              bumpSkip('overlaps-plans', experience.name, experience.id);
               continue;
             }
           }
           const full = guestIsFull();
-          const excluded = eligible.eligible.filter(
+          // A modify is not a new booking. Disney's guests call answers who
+          // can book a new pass, so the people already on this one come back
+          // EXPERIENCE_LIMIT_REACHED. Until a modify reissues the entitlement,
+          // it also lists them under different guest ids than the itinerary.
+          // Either one emptied the party for a never-modified reservation.
+          const party =
+            kind === 'modify' && existing
+              ? partyForModify(eligible, existing.guests)
+              : undefined;
+          const reported = party?.guests ?? eligible;
+          const offerBooking =
+            party && existing && party.holders.length > 0
+              ? {
+                  ...existing,
+                  guests: party.holders.map(holder => {
+                    const prior = existing.guests.find(
+                      guest =>
+                        (!!holder.entitlementId &&
+                          guest.entitlementId === holder.entitlementId) ||
+                        guest.id === holder.sourceId ||
+                        guest.id === holder.id
+                    );
+                    return {
+                      ...(prior ?? {
+                        id: holder.id,
+                        name: holder.name,
+                        entitlementId: holder.entitlementId ?? '',
+                      }),
+                      id: holder.id,
+                      name: holder.name || prior?.name || holder.name,
+                    };
+                  }),
+                }
+              : existing;
+          const holderIds = new Set(
+            party?.holders.map(guest => guest.id) ?? []
+          );
+          const excluded = reported.eligible.filter(
             g =>
-              (partyIds.length > 0 && !partyIds.includes(g.id)) ||
-              (kind === 'book' && full(g.id))
+              !holderIds.has(g.id) &&
+              ((partyIds.length > 0 && !partyIds.includes(g.id)) ||
+                (kind === 'book' && full(g.id)))
           );
           const guests: Guests = {
-            eligible: eligible.eligible.filter(g => !excluded.includes(g)),
+            eligible: reported.eligible.filter(g => !excluded.includes(g)),
             ineligible: [
-              ...eligible.ineligible,
+              ...reported.ineligible,
               ...excluded.map(g => ({
                 ...g,
                 ineligibleReason:
@@ -1615,17 +1714,21 @@ export default function AutopilotProvider({
               })),
             ],
           };
+          noEligibleDetail = explainIneligible(guests);
 
           // Asked again, because eligibility is a round trip and the check
           // above is only as fresh as the moment it ran. Stopping autopilot,
           // or changing the day, while that request is outstanding used to
           // land in the offer and booking calls regardless.
-          if (stale()) break;
+          if (stale()) {
+            rideScanComplete = false;
+            break;
+          }
           // And the plan itself, re-read rather than remembered. Checking only
           // that the target still exists and is unpaused was too weak: turning
           // Auto-book off, or narrowing the return-time window, leaves it
           // present and unpaused while the action it authorised is gone.
-          if (!stillWantsAction(experience.id, kind, hit.returnTime)) continue;
+          if (!stillWantsAction(experience.id, kind, candidateTime)) continue;
           // A Lightning Lane for part of the group is often worse than none: it
           // splits the party and spends the slot. Opt-in, since booking by hand
           // in bg1 or Disney's app books for whoever is eligible.
@@ -1633,7 +1736,7 @@ export default function AutopilotProvider({
             settingsRef.current.requireWholeParty &&
             !wholePartyEligible(guests, partyIds)
           ) {
-            bumpSkip('partial-party', experience.name);
+            bumpSkip('partial-party', experience.name, experience.id);
             continue;
           }
 
@@ -1663,7 +1766,7 @@ export default function AutopilotProvider({
             forToday &&
             shouldHoldTierSlot(hit, armed, nowTime, redeemedToday)
           ) {
-            bumpSkip('tier-hold', experience.name);
+            bumpSkip('tier-hold', experience.name, experience.id);
             continue;
           }
 
@@ -1691,14 +1794,14 @@ export default function AutopilotProvider({
                 : kind === 'modify'
                   ? shouldModify(
                       target,
-                      existing,
-                      hit.returnTime,
+                      offerBooking,
+                      candidateTime,
                       ledgerRef.current
                     )
                   : shouldAttempt(hit.target, ledgerRef.current)
             );
             if (!pre.ok) {
-              bumpSkip(pre.reason, experience.name);
+              bumpSkip(pre.reason, experience.name, experience.id);
               continue;
             }
             // Rehearsal: marks only so this logs once, and stays out of the
@@ -1706,11 +1809,15 @@ export default function AutopilotProvider({
             onBookingDate(() =>
               ledgerRef.current.markAttempted(experience.id, kind, true)
             );
-            logOutcome(experience.name, {
-              status: 'dry-run',
-              kind,
-              returnTime: hit.returnTime,
-            });
+            logOutcome(
+              experience.name,
+              {
+                status: 'dry-run',
+                kind,
+                returnTime: candidateTime,
+              },
+              experience.id
+            );
             continue;
           }
 
@@ -1727,7 +1834,7 @@ export default function AutopilotProvider({
                   guests.eligible.map(g => g.id)
                 )
               : undefined;
-          const changing = kind === 'swap' ? victim : existing;
+          const changing = kind === 'swap' ? victim : offerBooking;
 
           // Re-checked against the offer's own party, whichever action this
           // is. The guards above ran on the eligibility prediction, and Disney
@@ -1846,7 +1953,7 @@ export default function AutopilotProvider({
             operation.settle();
             if (got) await releaseLease(actionLeaseKeys, owner);
             await operation.waitForAbandonment();
-            bumpSkip(leaseBlockReason(), experience.name);
+            bumpSkip(leaseBlockReason(), experience.name, experience.id);
             continue;
           }
           acting = {
@@ -1868,7 +1975,7 @@ export default function AutopilotProvider({
           onBookingDate(() => ledgerRef.current.adoptAttempted(loadLocks()));
           const leaseBlockedBy = attemptBlocker();
           if (leaseBlockedBy) {
-            bumpSkip(leaseBlockedBy, experience.name);
+            bumpSkip(leaseBlockedBy, experience.name, experience.id);
             continue;
           }
 
@@ -1918,7 +2025,7 @@ export default function AutopilotProvider({
             // Somebody else is changing one of these right now -- a foreground
             // search, or another tab. Skipping costs one tick; acting would
             // cost an entitlement.
-            bumpSkip(leaseBlockReason(), experience.name);
+            bumpSkip(leaseBlockReason(), experience.name, experience.id);
             continue;
           }
           if (kind === 'swap') {
@@ -1948,14 +2055,25 @@ export default function AutopilotProvider({
               stillWanted: offerTime => stillAuthorized('swap', offerTime),
             });
           } else if (existing) {
+            if (modifyPlan?.action === 'ask' && modifyPlan.entering) {
+              const label = windowLabel(target);
+              if (label) {
+                noteRide(
+                  experience.id,
+                  experience.name,
+                  `Moving into your ${label} window`,
+                  'info'
+                );
+              }
+            }
             outcome = await attemptAutoModify(
               target,
               experience,
-              existing,
-              hit.returnTime,
+              offerBooking,
+              candidateTime,
               {
                 createModifyOffer: (exp, g, booking) =>
-                  ll.offer(exp, g, { booking }),
+                  ll.offer(exp, g, { booking, targetTime: candidateTime }),
                 book: (offer, control) =>
                   ll.book(offer, movedGuests(offer), control),
                 guests,
@@ -1972,13 +2090,33 @@ export default function AutopilotProvider({
                 // offer is another round trip, and every guard above it ran
                 // before that.
                 stillWanted: offerTime => stillAuthorized('modify', offerTime),
+                shiftIntoWindow: offer =>
+                  shiftOfferIntoWindow(
+                    offer,
+                    target,
+                    current => ll.times(current),
+                    (current, time) => ll.changeOfferTime(current, time)
+                  ),
               }
             );
           } else {
             // The effective target: window stripped under book-then-move.
             outcome = await attemptAutoBook(hit.target, experience, {
-              createOffer: (exp, g) => ll.offer(exp, g, { date }),
+              createOffer: (exp, g) =>
+                ll.offer(exp, g, {
+                  date,
+                  ...(candidateTime !== hit.returnTime
+                    ? { targetTime: candidateTime }
+                    : {}),
+                }),
               book: (offer, control) => ll.book(offer, undefined, control),
+              shiftIntoWindow: offer =>
+                shiftOfferIntoWindow(
+                  offer,
+                  hit.target,
+                  current => ll.times(current),
+                  (current, time) => ll.changeOfferTime(current, time)
+                ),
               guests,
               ledger: datedLedger(owner),
               clashes,
@@ -2051,13 +2189,6 @@ export default function AutopilotProvider({
               !refusedAtTheDoor;
             if (unknown && outcome?.status === 'failed') {
               outcome = { ...outcome, unknown: true };
-              // Nothing more happens on this attraction until Plans show the
-              // result or someone clears it, so say so where it is heard.
-              fireAlert({
-                title: `No answer from Disney: ${experience.name}`,
-                body: `It may or may not have gone through. ${experience.name} is paused until Plans show it or you clear it in Activity.`,
-                tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-unknown-${date}-${experience.id}`,
-              });
             }
             if (lease) {
               try {
@@ -2129,8 +2260,15 @@ export default function AutopilotProvider({
         // Skips are the common case mid-drop and would swamp the log, so they
         // are tallied instead.
         if (outcome.status === 'skipped') {
-          bumpSkip(outcome.reason, experience.name);
-        } else logOutcome(experience.name, outcome);
+          bumpSkip(
+            outcome.reason,
+            experience.name,
+            experience.id,
+            outcome.reason === 'no-eligible-guests'
+              ? noEligibleDetail
+              : undefined
+          );
+        } else logOutcome(experience.name, outcome, experience.id);
         // Something landed, so a search's session counts from here.
         if (
           outcome.status === 'booked' ||
@@ -2141,7 +2279,10 @@ export default function AutopilotProvider({
         }
         // Disney pushed back: no more attractions this check. Everything this
         // one held has been let go above.
-        if (pushback) break;
+        if (pushback) {
+          rideScanComplete = false;
+          break;
+        }
 
         // After every attempt, not only a successful one: a booking request
         // that errored is still held in doubt until plans settle it. Harmless
@@ -2261,25 +2402,13 @@ export default function AutopilotProvider({
           // Any change shifts eligibility across every experience at once via
           // party, tier and overlap limits, so the whole cache is invalid.
           cacheRef.current.clear();
-          fireAlert(
-            outcome.status === 'booked'
-              ? {
-                  title: `Booked ${experience.name}`,
-                  body: `Return time ${formatTime(outcome.returnTime)}`,
-                  tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-booked-${date}-${experience.id}`,
-                }
-              : outcome.status === 'modified'
-                ? {
-                    title: `Moved ${experience.name} earlier`,
-                    body: `${formatTime(outcome.from)} to ${formatTime(outcome.to)}`,
-                    tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-booked-${date}-${experience.id}`,
-                  }
-                : {
-                    title: `Swapped in ${experience.name}`,
-                    body: `Gave up ${outcome.replaced.name}; return ${formatTime(outcome.to)}`,
-                    tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-booked-${date}-${experience.id}`,
-                  }
-          );
+          if (outcome.status === 'modified' && loadAlertPrefs().onModify) {
+            fireAlert({
+              title: `Moved ${experience.name}`,
+              body: `${formatTime(outcome.from)} to ${formatTime(outcome.to)}`,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-moved-${date}-${experience.id}`,
+            });
+          }
           try {
             // Captured and applied, not just awaited: the loop below still has
             // to judge later hits in this same tick against what the party
@@ -2290,6 +2419,172 @@ export default function AutopilotProvider({
             partyFullness = groupFullness(partyIds);
           } catch (error) {
             console.error(error);
+          }
+        }
+      }
+
+      // Single Lightning Lane watches share this tipboard response. A better
+      // time for one already booked is sent through the Multi Pass modify
+      // calls, so Disney's answer is in the activity log. Buying a new one
+      // is still not attempted.
+      if (!stale()) {
+        const heldPasses = heldSinglePasses(currentPlans, park.id, date);
+        const heldPassById = new Map(
+          heldPasses.map(plan => [plan.facilityId, plan])
+        );
+        const ill = scanIll(
+          experiences,
+          activeTargets,
+          heldSingleLL(currentPlans, park.id, date)
+        );
+        const seen = illSeenRef.current;
+        const nextSeen = new Set<string>();
+        for (const row of [...ill.quiet, ...ill.alert]) {
+          if (notedThisTick.current.has(row.experienceId)) continue;
+          noteRide(row.experienceId, row.name, row.message, row.level);
+        }
+        const availableNow = new Set<string>();
+        for (const row of ill.alert) {
+          if (!row.key || row.key.startsWith('better|')) continue;
+          availableNow.add(row.experienceId);
+        }
+        if (loadAlertPrefs().onSingle) {
+          for (const id of availableNow) {
+            if (illAvailableRef.current.has(id)) continue;
+            const row = ill.alert.find(
+              item =>
+                item.experienceId === id &&
+                item.key &&
+                !item.key.startsWith('better|')
+            );
+            if (!row) continue;
+            fireAlert({
+              title: `${row.name}: Single LL`,
+              body: ILL_ALERT,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}ill-${date}-${id}`,
+            });
+          }
+        }
+        illAvailableRef.current = availableNow;
+        for (const row of ill.alert) {
+          if (!row.key) continue;
+          nextSeen.add(row.key);
+          if (seen.has(row.key)) continue;
+          const better = row.key.startsWith('better|');
+          const heldPass = heldPassById.get(row.experienceId);
+          if (
+            better &&
+            loadAlertPrefs().onBetter &&
+            heldPass?.start.time &&
+            row.returnTime
+          ) {
+            const notice = betterSinglePassAlert(
+              row.name,
+              heldPass.start.time,
+              row.returnTime
+            );
+            fireAlert({
+              ...notice,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}ill-better-${date}-${row.experienceId}`,
+            });
+          }
+          const entry = {
+            name: row.name,
+            at: syncedParkTime(),
+            status: 'ill' as const,
+            ...(row.returnTime ? { returnTime: row.returnTime } : {}),
+            ...(better
+              ? { detail: row.message }
+              : row.price
+                ? { detail: row.price }
+                : {}),
+          };
+          setBookingLog(prev => addLogEntry(prev, entry));
+          setSessionLog(prev => addLogEntry(prev, entry));
+        }
+        illSeenRef.current = nextSeen;
+        const illTarget = (id: string) =>
+          activeTargets.find(target => target.experienceId === id);
+        for (const row of ill.alert) {
+          if (!row.key?.startsWith('better|') || !row.returnTime) continue;
+          const booking = heldPassById.get(row.experienceId);
+          const experience = expsById.get(row.experienceId);
+          const target = illTarget(row.experienceId);
+          if (!booking?.start.time || !experience || !target) continue;
+          const now = Date.now();
+          if (
+            !singlePassModifyDue(illModifyAtRef.current.get(booking.id), now)
+          ) {
+            continue;
+          }
+          if (
+            !singlePassTimeIsWanted(target, booking.start.time, row.returnTime)
+          ) {
+            continue;
+          }
+          illModifyAtRef.current.set(booking.id, now);
+          const result = await attemptSinglePassModify({
+            target,
+            experience,
+            booking,
+            held: booking.start.time,
+            candidate: row.returnTime,
+            dryRun: settingsRef.current.dryRun,
+            now,
+            offer: (exp, guests, options) => ll.offer(exp, guests, options),
+            book: (offer, guests, control) => ll.book(offer, guests, control),
+          });
+          if (result.status === 'waiting' || result.status === 'skipped') {
+            continue;
+          }
+          const status: 'modified' | 'dry-run' | 'failed' =
+            result.status === 'modified'
+              ? 'modified'
+              : result.status === 'dry-run'
+                ? 'dry-run'
+                : 'failed';
+          const entry = {
+            name: row.name,
+            at: syncedParkTime(),
+            status,
+            fromTime: result.from,
+            returnTime: result.to,
+            detail: singlePassModifyLogDetail(result),
+          };
+          setBookingLog(prev => addLogEntry(prev, entry));
+          setSessionLog(prev => addLogEntry(prev, entry));
+          if (result.status === 'modified' && loadAlertPrefs().onModify) {
+            fireAlert({
+              title: `Moved ${row.name}`,
+              body: `${formatTime(result.from!)} to ${formatTime(result.to!)}`,
+              tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-moved-${date}-${row.experienceId}`,
+            });
+          }
+        }
+      }
+
+      // Rides this check looked at and then passed over still get a line, so
+      // Today is not stuck on whichever attraction happened to be last.
+      if (rideScanComplete) {
+        for (const target of activeTargets) {
+          if (notedThisTick.current.has(target.experienceId)) continue;
+          const listed = expsById.get(target.experienceId);
+          const name = listed?.name ?? target.name ?? target.experienceId;
+          if (target.paused) {
+            noteRide(target.experienceId, name, 'Paused', 'info');
+          } else if (!listed) {
+            noteRide(target.experienceId, name, "Not on today's list", 'warn');
+          } else if (
+            !hits.some(hit => hit.experience.id === target.experienceId)
+          ) {
+            noteRide(target.experienceId, name, 'No availability', 'info');
+          } else {
+            noteRide(
+              target.experienceId,
+              name,
+              'Nothing to do this check',
+              'info'
+            );
           }
         }
       }
@@ -2390,11 +2685,6 @@ export default function AutopilotProvider({
           passkeyUnlockedForRef.current = date;
           cacheRef.current.clear();
           setPasskeyStatus('unlocked');
-          fireAlert({
-            title: 'Tier 1 limit lifted',
-            body: 'Your passkey is spent and Disney has lifted the Tier 1 limit for your party.',
-            tag: `${NOTIFICATION_TAG_NAMESPACE}passkey-${date}`,
-          });
         } else {
           setPasskeyStatus('waiting');
         }
@@ -2410,6 +2700,7 @@ export default function AutopilotProvider({
       clock,
       logOutcome,
       bumpSkip,
+      noteRide,
       repeatMoves,
       handStarted,
       park,
@@ -2464,6 +2755,9 @@ export default function AutopilotProvider({
     nextBookTimes: watchingToday ? ll.nextBookTimes : undefined,
     tomorrow: watchingTomorrow,
     rapid,
+    ill: targets.some(
+      target => !!target.ill && targetApplies(target, park.id, bookingDate)
+    ),
     stopEpoch: refusals,
     runEpoch,
   });
@@ -2487,13 +2781,7 @@ export default function AutopilotProvider({
   useEffect(() => {
     if (status.mode !== 'stopped') return;
     void releaseScreenAwake(wakeLockOwner);
-    if (status.stopReason === 'goal') return;
-    fireAlert({
-      title: `${APP_NAME} has stopped`,
-      body: STOP_BODY[status.stopReason ?? 'failures'],
-      tag: `${NOTIFICATION_TAG_NAMESPACE}stopped-${parkDate()}`,
-    });
-  }, [status.mode, status.stopReason, wakeLockOwner]);
+  }, [status.mode, wakeLockOwner]);
 
   // Kept in the provider so every permission entry point updates the one
   // context value the rest of the UI reads. Calling this callback from a click
@@ -2520,6 +2808,7 @@ export default function AutopilotProvider({
         // Forget past alerts so turning it back on re-alerts anything already
         // available, rather than staying silent about it.
         alertedRef.current = new Set();
+        illSeenRef.current = new Set();
         tickCountRef.current = 0;
         // Fresh locks and a clear cache per run, so a stale eligibility result
         // from an earlier session cannot drive a booking. The day's spend is
@@ -2539,6 +2828,7 @@ export default function AutopilotProvider({
         setSessionLog([]);
         setSkipCounts({});
         setLastSkip(undefined);
+        setRideChecks({});
         // Refusals from here on stop this run; those before it do not. So a
         // run started after a refusal goes on until the next one.
         refusalsAtStartRef.current = refusalCount();
@@ -2724,6 +3014,117 @@ export default function AutopilotProvider({
     [park.id, bookingDate]
   );
 
+  const watchIll = useCallback(
+    (experienceId: string, name?: string) => {
+      setTargets(prev => {
+        const existing = prev.find(
+          target =>
+            target.experienceId === experienceId &&
+            targetApplies(target, park.id, bookingDate)
+        );
+        if (existing) {
+          return prev.map(target =>
+            target === existing
+              ? { ...target, ill: true, name: target.name ?? name }
+              : target
+          );
+        }
+        return [
+          ...prev,
+          {
+            experienceId,
+            name:
+              name ?? experiences.find(exp => exp.id === experienceId)?.name,
+            parkId: park.id,
+            date: bookingDate,
+            ill: true,
+          },
+        ];
+      });
+    },
+    [park.id, bookingDate, experiences]
+  );
+
+  const stopIll = useCallback(
+    (experienceId: string) => {
+      setTargets(prev =>
+        prev.flatMap(target => {
+          if (
+            target.experienceId !== experienceId ||
+            !targetApplies(target, park.id, bookingDate) ||
+            !target.ill
+          ) {
+            return [target];
+          }
+          const next = { ...target };
+          delete next.ill;
+          delete next.maxPrice;
+          if (
+            next.autoBook ||
+            next.autoModify ||
+            next.bookThenMove ||
+            next.autoSwap ||
+            next.passkey
+          ) {
+            return [next];
+          }
+          return [];
+        })
+      );
+    },
+    [park.id, bookingDate]
+  );
+
+  const setIllImprovement = useCallback(
+    (experienceId: string, minutes?: number) => {
+      setTargets(prev =>
+        prev.map(target => {
+          if (
+            target.experienceId !== experienceId ||
+            !targetApplies(target, park.id, bookingDate)
+          ) {
+            return target;
+          }
+          const next = { ...target };
+          if (
+            typeof minutes === 'number' &&
+            Number.isFinite(minutes) &&
+            minutes >= 1
+          ) {
+            next.minImprovementMinutes = minutes;
+          } else delete next.minImprovementMinutes;
+          return next;
+        })
+      );
+    },
+    [park.id, bookingDate]
+  );
+
+  const setIllMaxPrice = useCallback(
+    (experienceId: string, dollars?: number) => {
+      setTargets(prev =>
+        prev.map(target => {
+          if (
+            target.experienceId !== experienceId ||
+            !targetApplies(target, park.id, bookingDate)
+          ) {
+            return target;
+          }
+          const next = { ...target };
+          if (
+            typeof dollars === 'number' &&
+            Number.isFinite(dollars) &&
+            dollars >= 0
+          ) {
+            next.maxPrice = dollars;
+          } else delete next.maxPrice;
+          return next;
+        })
+      );
+    },
+    [park.id, bookingDate]
+  );
+
   const toggleAutoModify = useCallback(
     (experienceId: string) => {
       setTargets(prev =>
@@ -2772,6 +3173,10 @@ export default function AutopilotProvider({
         toggleAutoSwap: id => toggleFlag(id, 'autoSwap'),
         setTargetWindow,
         setTargetRank,
+        watchIll,
+        stopIll,
+        setIllMaxPrice,
+        setIllImprovement,
         togglePasskey,
         passkeyStatus,
         notifications,
@@ -2790,6 +3195,7 @@ export default function AutopilotProvider({
           setSettings(prev => ({ ...prev, avoidOverlaps: on })),
         skipCounts,
         lastSkip,
+        rideChecks,
         dropSummaries,
       }}
     >

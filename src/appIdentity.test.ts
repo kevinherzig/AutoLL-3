@@ -7,6 +7,7 @@ import {
   APP_SLUG,
   PAGES_BASE,
   applyAppIdentity,
+  pagesBasePath,
 } from './appIdentity';
 
 /** A document of its own, so the suite's real one is not renamed under it. */
@@ -63,11 +64,15 @@ describe('applyAppIdentity()', () => {
  * name, writes to the other's storage keys, and hands a live Disney session to
  * the other's responder page.
  *
- * So the test does not assert the literal 'AutoLL-3', which would only restate
- * the source file and would have to differ between the two repos. It asserts
- * that the identity agrees with `package.json`, which a merge would have to get
- * wrong in the same direction at the same time for this to pass. That check is
- * identical in both builds, which is the point: it is one fewer file to diverge.
+ * So the name test does not assert the literal 'AutoLL-3', which would only
+ * restate the source file and would have to differ between the two repos. It
+ * asserts that the name agrees with `package.json`, which a merge would have
+ * to get wrong in the same direction at the same time for this to pass.
+ *
+ * The pages origin is the exception, and it is asserted literally. This fork
+ * is self-hosted at https://ll.herzig.net, at the site root. A merge that
+ * takes upstream's GitHub Pages URL would hand the responder a different
+ * origin, so that assertion is supposed to fail until someone puts it back.
  */
 describe('this build knows which build it is', () => {
   const pkg = JSON.parse(
@@ -75,18 +80,37 @@ describe('this build knows which build it is', () => {
   ) as { repository: string };
   const repoName = pkg.repository.replace(/^.*\//, '');
 
-  it('calls itself what the repository is called', () => {
-    expect(APP_NAME).toBe(repoName);
+  it('shows a K on the repository name and keeps the old storage slug', () => {
+    expect(APP_NAME).toBe(`${repoName}K`);
+    expect(APP_SLUG).toBe(repoName.toLowerCase().replace(/-/g, ''));
   });
 
-  it('serves its pages from its own repository', () => {
-    expect(PAGES_BASE).toBe(`https://mbs1234.github.io/${repoName}`);
+  it('serves its pages from the self-hosted site root', () => {
+    expect(PAGES_BASE).toBe('https://ll.herzig.net');
+    expect(pagesBasePath()).toBe('/');
   });
 
-  // The slug prefixes localStorage keys, notification tags and the cross-tab
-  // quarantine event. It is deliberately a separate constant rather than a
-  // derivation, so this is where the two are held to each other.
-  it('uses a slug that is the name in storage-safe form', () => {
-    expect(APP_SLUG).toBe(APP_NAME.toLowerCase().replace(/-/g, ''));
+  // The old GitHub Pages URL put the bundle under /AutoLL-3/. A path that
+  // loses its trailing slash would make Vite emit the wrong asset URLs.
+  it('keeps a path prefix when the pages URL has one', () => {
+    expect(pagesBasePath('https://mbs1234.github.io/AutoLL-3')).toBe(
+      '/AutoLL-3/'
+    );
+  });
+
+  it('is the origin the deploy workflow brands the static site with', () => {
+    const yml = readFileSync(
+      join(process.cwd(), '.github/workflows/deploy.yml'),
+      'utf8'
+    );
+    const origin = yml.match(/^ {2}PAGES_ORIGIN: (\S+)/m)?.[1];
+    expect(origin).toBe(PAGES_BASE);
+  });
+
+  // The slug prefixes localStorage keys. It is not derived from the display
+  // name: that name ends in K, and folding the K in would move every key.
+  it('keeps storage keys on the slug, not the display name', () => {
+    expect(APP_SLUG).toBe('autoll' + '3');
+    expect(APP_SLUG).not.toBe(APP_NAME.toLowerCase().replace(/-/g, ''));
   });
 });

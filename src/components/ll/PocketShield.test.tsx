@@ -8,9 +8,12 @@ import {
 } from '@testing-library/react';
 
 import { primeAudio, resetAudioForTests } from '@/autopilot/alert';
+import { noteThrottle, resetPushback } from '@/autopilot/pushback';
+import { pocketStatusLine } from '@/autopilot/rideStatus';
 import { holdScreenAwake, releaseScreenAwake } from '@/autopilot/wakelock';
 import { AutopilotState } from '@/contexts/AutopilotContext';
 import TopAutopilotContext from '@/contexts/TopAutopilotContext';
+import { ParkTime } from '@/datetime';
 
 import PocketShield from './PocketShield';
 import {
@@ -38,6 +41,10 @@ const state: AutopilotState = {
   toggleAutoSwap: () => {},
   setTargetWindow: () => {},
   setTargetRank: () => {},
+  watchIll: () => {},
+  stopIll: () => {},
+  setIllMaxPrice: () => {},
+  setIllImprovement: () => {},
   togglePasskey: () => {},
   passkeyStatus: 'off',
   notifications: 'granted',
@@ -718,6 +725,94 @@ describe('the pocket shield', () => {
     expect(screen.queryByTestId('pocket-health')).not.toBeInTheDocument();
   });
 
+  it('shows a short watch list and hides rides past the twelfth', () => {
+    setup({
+      targetsHere: [
+        {
+          experienceId: 'late',
+          name: 'Jungle Cruise',
+          rank: 2,
+          autoBook: true,
+        },
+        {
+          experienceId: 'first',
+          name: 'Space Mountain',
+          rank: 1,
+          autoBook: true,
+        },
+        ...[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(rank => ({
+          experienceId: `ride-${rank}`,
+          name: `Ride ${rank}`,
+          rank,
+          autoBook: true,
+        })),
+      ],
+      rideChecks: {
+        first: {
+          experienceId: 'first',
+          name: 'Space Mountain',
+          at: new ParkTime(13, 4),
+          message: 'No availability',
+          level: 'info' as const,
+          checks: 2,
+        },
+      },
+      status: { mode: 'burst', consecutiveFailures: 0, polls: 2 },
+    });
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(12);
+    expect(rows[0]).toHaveTextContent('Space Mountain');
+    expect(rows[0]).toHaveTextContent('No availability');
+    expect(rows[0]).toHaveTextContent('1:04 PM');
+    expect(rows[1]).toHaveTextContent('Jungle Cruise');
+    expect(rows[1]).toHaveTextContent('Waiting for first check');
+    expect(screen.getByText('Checking rapidly')).toBeInTheDocument();
+    expect(screen.getByText(/Last check/)).toBeInTheDocument();
+    expect(screen.getByText('+ 1 more')).toBeInTheDocument();
+    expect(screen.getByText('Ride 12')).toBeInTheDocument();
+    expect(screen.queryByText('Ride 13')).not.toBeInTheDocument();
+  });
+
+  it('keeps a low-ranked Single LL on screen instead of under the rest', () => {
+    setup({
+      targetsHere: [
+        ...[1, 2, 3, 4, 5].map(rank => ({
+          experienceId: `ride-${rank}`,
+          name: `Ride ${rank}`,
+          rank,
+          autoBook: true,
+        })),
+        {
+          experienceId: 'ill',
+          name: 'Seven Dwarfs Mine Train',
+          rank: 9,
+          ill: true,
+        },
+      ],
+      status: { mode: 'approach', consecutiveFailures: 0, polls: 1 },
+    });
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Seven Dwarfs Mine Train');
+    expect(rows[0]).toHaveTextContent('Single LL');
+    expect(screen.getByText('Ride 5')).toBeInTheDocument();
+    expect(screen.queryByText('+ 1 more')).not.toBeInTheDocument();
+  });
+
+  it('says when Disney has asked Autopilot to slow down', () => {
+    resetPushback();
+    noteThrottle(60_000);
+    setup({
+      status: {
+        mode: 'waiting',
+        consecutiveFailures: 0,
+        polls: 4,
+        waitUntil: Date.now() + 60_000,
+      },
+    });
+    expect(screen.getByText(/Disney asked to slow down until/)).toBeVisible();
+    resetPushback();
+  });
+
   it('counts only unpaused targets with an automatic action', () => {
     setup({
       targetsHere: [
@@ -733,6 +828,32 @@ describe('the pocket shield', () => {
 // The shield sits above every tab and read only the day plan's Autopilot, so a
 // pocketed NextLL search showed "1 armed" for a plan nobody was running. The
 // search says how it stands instead, through the store the provider hands in.
+describe('pocketStatusLine()', () => {
+  it('puts the hold on the status line and does not repeat a booked status', () => {
+    expect(
+      pocketStatusLine({
+        experienceId: 'a',
+        name: 'Test Track',
+        paused: false,
+        message: 'No availability',
+        level: 'info',
+        held: { start: new ParkTime(19, 15), end: new ParkTime(20, 15) },
+      })
+    ).toBe('No availability · holding 7:15–8:15 PM');
+    expect(
+      pocketStatusLine({
+        experienceId: 'b',
+        name: 'Guardians',
+        paused: false,
+        message: 'Booked · watching for better',
+        level: 'info',
+        bookedIll: true,
+        ill: true,
+      })
+    ).toBe('Booked · watching for better');
+  });
+});
+
 describe('the pocket shield over a NextLL search', () => {
   function searching(search: PocketSearch) {
     const store = createPocketSearchStore();

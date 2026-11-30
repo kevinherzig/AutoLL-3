@@ -75,6 +75,13 @@ describe('kvdb', () => {
       setItem(AB, { date: modifyDate(parkDate(), -1), value: { v: 1 } });
       expect(kvdb.getDaily<{ v: number }>(AB)).toBe(undefined);
     });
+
+    it('treats a non-object daily value as unset', () => {
+      localStorage.setItem(AB, JSON.stringify('MK'));
+      expect(kvdb.getDaily(AB)).toBeUndefined();
+      localStorage.setItem(AB, JSON.stringify(1));
+      expect(kvdb.getDaily(AB)).toBeUndefined();
+    });
   });
 
   describe('setDaily()', () => {
@@ -95,6 +102,18 @@ describe('kvdb', () => {
     it('returns this build’s keys with their raw strings', () => {
       kvdb.set(storageKey('a'), { x: 1 });
       expect(kvdb.entries()).toEqual([[storageKey('a'), '{"x":1}']]);
+    });
+
+    it('drops only this build’s keys', () => {
+      kvdb.set(storageKey('mine'), true);
+      localStorage.setItem('disney.guestSession', 'keep');
+      sessionStorage.setItem(storageKey('sess'), 'x');
+      expect(kvdb.clearOwned()).toEqual(
+        expect.arrayContaining([storageKey('mine'), storageKey('sess')])
+      );
+      expect(localStorage.getItem('disney.guestSession')).toBe('keep');
+      expect(kvdb.get(storageKey('mine'))).toBeUndefined();
+      expect(sessionStorage.getItem(storageKey('sess'))).toBeNull();
     });
 
     it('never returns a key outside this build’s namespace', () => {

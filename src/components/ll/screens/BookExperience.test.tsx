@@ -268,9 +268,7 @@ describe('BookExperience', () => {
     });
     await renderComponent();
     see('No Eligible Guests');
-    expect(see(donald.name)).toHaveTextContent(
-      donald.ineligibleReason.replace(/_/g, ' ')
-    );
+    expect(see(donald.name)).toHaveTextContent('no valid park admission');
   });
 
   it('shows "No Reservations Available" on failed response', async () => {
@@ -293,7 +291,7 @@ describe('BookExperience', () => {
     );
     await renderComponent();
     see('No Eligible Guests');
-    expect(see.all('EXPERIENCE LIMIT REACHED')).toHaveLength(3);
+    expect(see.all('already has this Lightning Lane')).toHaveLength(3);
   });
 
   it('shows "No Reservations Available" on OfferError with eligible guests', async () => {

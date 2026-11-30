@@ -427,6 +427,11 @@ describe('readBackup()', () => {
   });
 
   // The other build keeps its own plan, and its keys belong to its namespace.
+  it('still reads a backup written before the fork mark', () => {
+    const earlier = { ...backupOf({}), app: 'AutoLL-3' };
+    expect(readBackup(JSON.stringify(earlier))).toMatchObject({ ok: true });
+  });
+
   it('refuses another build’s backup', () => {
     const other = { ...backupOf({}), app: 'AutoLL-9' };
     expect(readBackup(JSON.stringify(other))).toEqual({

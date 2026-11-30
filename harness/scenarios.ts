@@ -1,9 +1,13 @@
 import { Booking } from '@/api/itinerary';
+import { MOD_OFFER_PATH } from '@/api/ll';
+import { ILL_ALERT, betterIllMessage } from '@/autopilot/ill';
+import { saveProbe } from '@/autopilot/illProbe';
+import { RideCheck } from '@/autopilot/rideStatus';
 import { DEFAULT_SETTINGS, saveSettings } from '@/autopilot/storage';
 import { PollerStatus } from '@/autopilot/usePoller';
 import { WatchTarget, saveWatchList } from '@/autopilot/watchlist';
 import { AutopilotState, BookingLogEntry } from '@/contexts/AutopilotContext';
-import { modifyDate, parkDate } from '@/datetime';
+import { ParkTime, modifyDate, parkDate } from '@/datetime';
 import { PARTY_IDS_KEY } from '@/hooks/useSavedParty';
 import kvdb from '@/kvdb';
 import { BOOKING_DATE_KEY, HOME_TAB_KEY, PARK_KEY } from '@/storageNamespace';
@@ -12,13 +16,17 @@ import {
   DEFAULT_SCRIPT,
   IDS,
   Script,
+  ak,
+  ep,
   hs,
   inMinutes,
   llmp,
+  llsp,
   mickey,
   minnie,
   mk,
   parkPass,
+  seedPlans,
   sortPlans,
   wdw,
 } from './fakes/world';
@@ -43,6 +51,8 @@ export interface Scenario {
   screen?: ScreenName;
   /** The Home tab to land on; Today unless a scenario is about another. */
   tab?: 'Today' | 'LL' | 'Times' | 'Plans' | 'NextLL';
+  /** Open the pocket lock screen as soon as the harness mounts. */
+  pocket?: boolean;
   /** What the party holds, when it is not the usual two passes and lunch. */
   plans?: () => Booking[];
 }
@@ -84,6 +94,52 @@ function seedCommon() {
 }
 
 const armed = dayPlan();
+
+const watchingRides: [string, string, boolean][] = [
+  ['411499845', 'Booked · watching for better', true],
+  ['412577054', 'No availability', false],
+  ['80010199', 'No availability', false],
+  ['19497835', 'No availability', false],
+  ['80010191', 'No availability', false],
+  ['80010152', 'No availability', false],
+  ['107785', 'No availability', false],
+  ['80010180', 'No availability', false],
+  ['207395', 'No availability', false],
+];
+
+function watchingTargets(): WatchTarget[] {
+  return watchingRides.map(([id, , ill], index) =>
+    target(
+      id,
+      { rank: index + 1, ...(ill ? { ill: true } : { autoBook: true }) },
+      parkDate()
+    )
+  );
+}
+
+function watchingAutopilot(): Partial<AutopilotState> {
+  const targets = watchingTargets().map(item => ({ ...item, parkId: ep.id }));
+  return {
+    ...running,
+    status: { mode: 'idle', consecutiveFailures: 0, polls: 33 },
+    targets,
+    targetsHere: targets,
+    isWatched: id => targets.some(item => item.experienceId === id),
+    rideChecks: Object.fromEntries(
+      watchingRides.map(([id, message]) => [
+        id,
+        {
+          experienceId: id,
+          name: wdw.experience(id).name,
+          at: new ParkTime(12, 3),
+          message,
+          level: 'info' as const,
+          checks: 33,
+        },
+      ])
+    ),
+  };
+}
 
 const bursting: PollerStatus = {
   mode: 'burst',
@@ -137,6 +193,80 @@ const idle: PollerStatus = {
   secondsToTarget: undefined,
 };
 
+/**
+ * Single LL watches sit at the end, with worse ranks than the Multi Passes,
+ * so a status list that only sorts by rank would bury them.
+ */
+function illFirstPlan(): WatchTarget[] {
+  return [
+    target(IDS.spaceMountain, { autoBook: true, rank: 1 }),
+    target(IDS.hauntedMansion, { autoModify: true, rank: 2 }),
+    target(IDS.jungleCruise, { autoBook: true, paused: true, rank: 3 }),
+    target('80010110', { autoBook: true, rank: 4 }),
+    target('80010114', { autoBook: true, rank: 5 }),
+    target('80010176', { autoBook: true, rank: 6 }),
+    target(IDS.mineTrain, { ill: true, rank: 99 }),
+    target(IDS.tron, { ill: true, rank: 8 }),
+  ];
+}
+
+function bookedSinglePlans(): Booking[] {
+  return sortPlans([...seedPlans(), llsp(IDS.mineTrain, inMinutes(100))]);
+}
+
+function betterTimeMessage(): string {
+  return betterIllMessage(nameOf(IDS.mineTrain), inMinutes(40), inMinutes(100));
+}
+
+function betterTimeAutopilot(): Partial<AutopilotState> {
+  const plan = [
+    target(IDS.spaceMountain, { autoBook: true, rank: 1 }),
+    target(IDS.mineTrain, { ill: true, rank: 9 }),
+  ];
+  return {
+    ...running,
+    targets: plan,
+    targetsHere: plan,
+    isWatched: id => plan.some(item => item.experienceId === id),
+    status: { ...idle, mode: 'approach', polls: 3 },
+    rideChecks: {
+      [IDS.mineTrain]: {
+        experienceId: IDS.mineTrain,
+        name: nameOf(IDS.mineTrain),
+        at: inMinutes(-1),
+        message: betterTimeMessage(),
+        level: 'info',
+        checks: 2,
+      },
+    },
+  };
+}
+
+function illFirstAutopilot(): Partial<AutopilotState> {
+  const plan = illFirstPlan();
+  return {
+    ...running,
+    targets: plan,
+    targetsHere: plan,
+    isWatched: id => plan.some(item => item.experienceId === id),
+    status: {
+      ...idle,
+      mode: 'approach',
+      polls: 4,
+    },
+    rideChecks: {
+      [IDS.mineTrain]: {
+        experienceId: IDS.mineTrain,
+        name: nameOf(IDS.mineTrain),
+        at: inMinutes(-1),
+        message: `${ILL_ALERT} · $12`,
+        level: 'info',
+        checks: 2,
+      },
+    },
+  };
+}
+
 export const SCENARIOS: Scenario[] = [
   {
     id: 'off',
@@ -176,6 +306,365 @@ export const SCENARIOS: Scenario[] = [
       seedCommon();
       saveWatchList(dayPlan());
     },
+  },
+  {
+    id: 'per-ride',
+    title: 'One status line per ride',
+    blurb:
+      'Autopilot is checking. Each watched ride has its own latest outcome; the cadence and local timing stay once, above the list. Jungle Cruise has not been checked yet.',
+    script: DEFAULT_SCRIPT,
+    seed: seedCommon,
+    autopilot: {
+      ...running,
+      status: {
+        ...bursting,
+        mode: 'approach',
+        polls: 3,
+        refillWindow: { start: inMinutes(-30), end: inMinutes(90) },
+        target: undefined,
+        secondsToTarget: undefined,
+      },
+      rideChecks: {
+        [IDS.spaceMountain]: {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          at: inMinutes(-1),
+          message: 'Skipped: the time was not enough better to move for',
+          level: 'info',
+          checks: 3,
+        },
+        [IDS.hauntedMansion]: {
+          experienceId: IDS.hauntedMansion,
+          name: nameOf(IDS.hauntedMansion),
+          at: inMinutes(-2),
+          message: 'Moved to a return 40 min sooner',
+          level: 'info',
+          checks: 3,
+        },
+      } satisfies Record<string, RideCheck>,
+    },
+  },
+  {
+    id: 'ill-setup',
+    title: 'Single LL setup',
+    blurb:
+      'Configure with Seven Dwarfs Mine Train watched as a Single Lightning Lane, a return window and a max price, and TRON still available to add. Alert only.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: () => {
+      seedCommon();
+      saveWatchList([
+        target(IDS.mineTrain, {
+          ill: true,
+          maxPrice: 15,
+          after: inMinutes(-30),
+          before: inMinutes(180),
+        }),
+      ]);
+    },
+    screen: 'configure',
+  },
+  {
+    id: 'ill-alert',
+    title: 'Single LL alert',
+    blurb:
+      'Today while a Single Lightning Lane watch is available. The line says to buy it in the Disney app. Nothing is booked.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: seedCommon,
+    autopilot: {
+      ...running,
+      targets: [target(IDS.mineTrain, { ill: true, rank: 1 })],
+      targetsHere: [target(IDS.mineTrain, { ill: true, rank: 1 })],
+      isWatched: id => id === IDS.mineTrain,
+      bookingLog: [
+        {
+          name: nameOf(IDS.mineTrain),
+          at: inMinutes(-1),
+          status: 'ill',
+          detail: '$12',
+          returnTime: inMinutes(40),
+        },
+      ],
+      status: { ...idle, polls: 2 },
+      rideChecks: {
+        [IDS.mineTrain]: {
+          experienceId: IDS.mineTrain,
+          name: nameOf(IDS.mineTrain),
+          at: inMinutes(-1),
+          message: `${ILL_ALERT} · $12`,
+          level: 'info',
+          checks: 2,
+        },
+      } satisfies Record<string, RideCheck>,
+    },
+  },
+  {
+    id: 'ill-first',
+    title: 'Single LL first on Today',
+    blurb:
+      'Seven Dwarfs and TRON are Single LL watches with worse ranks than the Multi Passes. The status list still shows them first. The plan below stays in rank order.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: seedCommon,
+    autopilot: illFirstAutopilot(),
+  },
+  {
+    id: 'ill-better-setup',
+    title: 'Booked Single LL, watch for earlier',
+    blurb:
+      'Seven Dwarfs is already booked. Configure offers a window and a minimum improvement. Nothing here changes the reservation.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    plans: bookedSinglePlans,
+    seed: () => {
+      seedCommon();
+      saveWatchList([
+        target(IDS.mineTrain, {
+          ill: true,
+          rank: 9,
+          before: inMinutes(80),
+        }),
+      ]);
+      saveProbe({
+        at: new Date(Date.now() - 60_000).toISOString(),
+        path: MOD_OFFER_PATH,
+        name: nameOf(IDS.mineTrain),
+        targetedTimeSource: 'tipboard-next',
+        request: {
+          date: parkDate(),
+          parkId: mk.id,
+          guestIds: ['guest-1'],
+          targetedTime: '13:20:00',
+          ignoredBookedExperienceIds: null,
+          experienceId: IDS.mineTrain,
+          originalExperienceId: IDS.mineTrain,
+          originalEntitlementIds: ['entitlement-1'],
+        },
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: '{"offerType":"SAMPLE","priceDifference":null,"note":"redacted harness sample"}',
+      });
+    },
+    screen: 'configure',
+  },
+  {
+    id: 'window-move',
+    title: 'Move into a later window',
+    blurb:
+      'Space Mountain is held at 9:00 and the return window is 4:00–6:00 PM. Today says it is moving into that window. The window is set on Configure, Return between.',
+    script: DEFAULT_SCRIPT,
+    plans: () => sortPlans([llmp(IDS.spaceMountain, new ParkTime(9))]),
+    seed: () => {
+      seedCommon();
+      saveWatchList([
+        {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          parkId: mk.id,
+          date: parkDate(),
+          autoModify: true,
+          after: new ParkTime(16),
+          before: new ParkTime(18),
+          rank: 1,
+        },
+      ]);
+    },
+    autopilot: (() => {
+      const plan = [
+        {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          parkId: mk.id,
+          date: parkDate(),
+          autoModify: true,
+          after: new ParkTime(16),
+          before: new ParkTime(18),
+          rank: 1,
+        },
+      ];
+      return {
+        ...running,
+        targets: plan,
+        targetsHere: plan,
+        isWatched: (id: string) => plan.some(item => item.experienceId === id),
+        status: { ...idle, mode: 'approach' as const, polls: 2 },
+        rideChecks: {
+          [IDS.spaceMountain]: {
+            experienceId: IDS.spaceMountain,
+            name: nameOf(IDS.spaceMountain),
+            at: new ParkTime(9, 5),
+            message: 'Moving into your 4:00 PM–6:00 PM window',
+            level: 'info' as const,
+            checks: 2,
+          },
+        },
+      };
+    })(),
+  },
+  {
+    id: 'original-booking',
+    title: 'A never-modified booking still says who was ineligible',
+    blurb:
+      'Animal Kingdom, today. Everest got past eligibility. Safaris still has someone Disney will not move, and the line names that guest.',
+    script: DEFAULT_SCRIPT,
+    plans: () =>
+      sortPlans([
+        llmp('26068', new ParkTime(8, 20)),
+        llmp('80010157', new ParkTime(14)),
+      ]),
+    seed: () => {
+      seedCommon();
+      kvdb.setDaily(PARK_KEY, ak.id);
+      saveWatchList([
+        {
+          experienceId: '26068',
+          name: 'Expedition Everest',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 1,
+        },
+        {
+          experienceId: '80010157',
+          name: 'Kilimanjaro Safaris',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 2,
+        },
+      ]);
+    },
+    autopilot: (() => {
+      const plan = [
+        {
+          experienceId: '26068',
+          name: 'Expedition Everest',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 1,
+        },
+        {
+          experienceId: '80010157',
+          name: 'Kilimanjaro Safaris',
+          parkId: ak.id,
+          date: parkDate(),
+          autoModify: true,
+          rank: 2,
+        },
+      ];
+      const at = new ParkTime(7, 24);
+      return {
+        ...running,
+        targets: plan,
+        targetsHere: plan,
+        isWatched: (id: string) => plan.some(item => item.experienceId === id),
+        status: { ...idle, mode: 'approach' as const, polls: 2 },
+        rideChecks: {
+          '26068': {
+            experienceId: '26068',
+            name: 'Expedition Everest',
+            at,
+            message: 'Skipped: the time was not enough better to move for',
+            level: 'info' as const,
+            checks: 2,
+          },
+          '80010157': {
+            experienceId: '80010157',
+            name: 'Kilimanjaro Safaris',
+            at,
+            message:
+              'Skipped: nobody was eligible — Minnie Mouse: no valid park admission',
+            level: 'info' as const,
+            checks: 2,
+          },
+        },
+      };
+    })(),
+  },
+  {
+    id: 'ill-better',
+    title: 'Better Single LL time',
+    blurb:
+      'The tipboard has a return an hour earlier than the Single LL already held. Today shows it first and says to change it in the Disney app.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    plans: bookedSinglePlans,
+    seed: seedCommon,
+    autopilot: betterTimeAutopilot(),
+  },
+  {
+    id: 'ill-better-pocket',
+    title: 'Better Single LL time on the pocket screen',
+    blurb:
+      'The booked Single LL stays at the top of the lock screen, marked as watching for a better return.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    plans: bookedSinglePlans,
+    seed: seedCommon,
+    pocket: true,
+    autopilot: betterTimeAutopilot(),
+  },
+  {
+    id: 'ill-pocket',
+    title: 'Single LL first on the pocket screen',
+    blurb:
+      'Six Multi Passes would push the Single LL watches under "+ N more" if the list followed rank. They stay on screen, ahead of the Multi Passes.',
+    script: { ...DEFAULT_SCRIPT, ill: true },
+    seed: seedCommon,
+    pocket: true,
+    autopilot: illFirstAutopilot(),
+  },
+  {
+    id: 'pocket',
+    title: 'Pocket lock screen',
+    blurb:
+      'The screen a pocketed phone shows. Park, day, cadence, and each watched ride, with Jungle Cruise still waiting for its first check.',
+    script: DEFAULT_SCRIPT,
+    seed: seedCommon,
+    pocket: true,
+    autopilot: {
+      ...running,
+      status: {
+        ...bursting,
+        mode: 'approach',
+        polls: 3,
+        refillWindow: { start: inMinutes(-30), end: inMinutes(90) },
+        target: undefined,
+        secondsToTarget: undefined,
+      },
+      rideChecks: {
+        [IDS.spaceMountain]: {
+          experienceId: IDS.spaceMountain,
+          name: nameOf(IDS.spaceMountain),
+          at: inMinutes(-1),
+          message: 'Skipped: the time was not enough better to move for',
+          level: 'info',
+          checks: 3,
+        },
+        [IDS.hauntedMansion]: {
+          experienceId: IDS.hauntedMansion,
+          name: nameOf(IDS.hauntedMansion),
+          at: inMinutes(-2),
+          message: 'Moved to a return 40 min sooner',
+          level: 'info',
+          checks: 3,
+        },
+      } satisfies Record<string, RideCheck>,
+    },
+  },
+  {
+    id: 'watching',
+    title: 'Watching list',
+    blurb:
+      'The pocket list for a morning at EPCOT: a booked Single Pass, two holds, and rides with nothing open.',
+    script: DEFAULT_SCRIPT,
+    seed: () => {
+      seedCommon();
+      kvdb.setDaily(PARK_KEY, ep.id);
+    },
+    pocket: true,
+    plans: () => [
+      llsp('411499845', new ParkTime(12, 3)),
+      llmp('80010199', new ParkTime(19, 15)),
+      llmp('19497835', new ParkTime(13, 15)),
+    ],
+    autopilot: watchingAutopilot(),
   },
   {
     id: 'running',

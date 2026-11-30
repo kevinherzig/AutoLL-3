@@ -253,6 +253,23 @@ export class FakeLLClient extends LLClient {
       booking,
     };
   }
+
+  /** A canned offer. The harness never calls Disney, and never books. */
+  override async probeChangeOffer(data: unknown): Promise<{
+    status: number;
+    headers: Record<string, string>;
+    body: string;
+  }> {
+    void data;
+    return {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        note: 'Harness sample. No request was sent.',
+        offerType: 'not-sent',
+      }),
+    };
+  }
 }
 
 export class FakeItineraryClient extends ItineraryClient {

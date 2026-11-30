@@ -17,6 +17,7 @@ import {
   soundCheck,
   subscribeAudioStatus,
 } from './alert';
+import { DEFAULT_ALERT_PREFS, saveAlertPrefs } from './alertSettings';
 
 /** The chime is two notes; asserting on the count keeps that honest. */
 const CHIME_NOTES = 2;
@@ -808,6 +809,55 @@ describe('fireAlert()', () => {
     fireAlert({ title: 'Slinky Dog' });
     expect(vibrate).toHaveBeenCalled();
     Reflect.deleteProperty(navigator, 'vibrate');
+  });
+
+  it('plays a full-gain square siren for a find', () => {
+    saveAlertPrefs({
+      ...DEFAULT_ALERT_PREFS,
+      tone: 'siren',
+      continuous: false,
+      channel: 'tone',
+      ntfyTopic: '',
+    });
+    const types: string[] = [];
+    const peaks: number[] = [];
+    const { ctx } = fakeAudioContext('running');
+    ctx.createOscillator = jest.fn(() => ({
+      type: '',
+      frequency: { value: 0 },
+      connect: jest.fn(),
+      start: jest.fn(),
+      stop: jest.fn(),
+    }));
+    const realCreate = ctx.createOscillator;
+    ctx.createOscillator = jest.fn(() => {
+      const osc = realCreate();
+      const recorded = osc as { type: string };
+      Object.defineProperty(recorded, 'type', {
+        set(value: string) {
+          types.push(value);
+        },
+        get() {
+          return types.at(-1) ?? '';
+        },
+      });
+      return osc;
+    });
+    ctx.createGain = jest.fn(() => ({
+      gain: {
+        setValueAtTime: jest.fn(),
+        linearRampToValueAtTime: jest.fn((value: number) => {
+          if (value > 0) peaks.push(value);
+        }),
+      },
+      connect: jest.fn(),
+    }));
+    g.AudioContext = jest.fn(() => ctx);
+    primeAudio();
+    fireAlert({ title: 'Space Mountain', body: 'Return time 4:10 PM' });
+    expect(types.length).toBeGreaterThan(4);
+    expect(types.every(type => type === 'square')).toBe(true);
+    expect(Math.max(...peaks)).toBe(1);
   });
 
   it('honors sound and vibrate opt-outs', () => {

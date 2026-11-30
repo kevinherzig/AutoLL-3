@@ -2,6 +2,7 @@ import { use, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Guests } from '@/api/ll';
 import { APP_NAME } from '@/appIdentity';
+import { ineligibleReasonText } from '@/autopilot/eligibility';
 import { available as leaseCoordinationAvailable } from '@/autopilot/lease';
 import {
   PlanCheckLevel,
@@ -321,7 +322,7 @@ export default function PlanCheck({
                     eligible from <Time time={guest.eligibleAfter} />
                   </>
                 ) : (
-                  (guest.ineligibleReason ?? 'ineligible')
+                  ineligibleReasonText(guest)
                 )}
               </li>
             ))}

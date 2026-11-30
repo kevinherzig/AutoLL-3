@@ -3,14 +3,16 @@ import { use, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { LLMP, isLLMP } from '@/api/itinerary';
 import {
   audioStatus,
-  soundCheck,
   subscribeAudioStatus,
+  testAlarm,
 } from '@/autopilot/alert';
 import { checklist, windowsKey } from '@/autopilot/checklist';
 import { describeMode } from '@/autopilot/describe';
 import { latestActivity } from '@/autopilot/events';
+import { heldSingleLL } from '@/autopilot/ill';
 import { loadPendingSearch } from '@/autopilot/nextll';
 import { PlanReview, checkPlan, planReview } from '@/autopilot/plancheck';
+import { rideRows, statusListOrder } from '@/autopilot/rideStatus';
 import useQuarantine from '@/autopilot/useQuarantine';
 import {
   screenAwakeStatus,
@@ -24,6 +26,7 @@ import AutopilotStatus from '@/components/ll/AutopilotStatus';
 import ContextStrip from '@/components/ll/ContextStrip';
 import LatestEvent from '@/components/ll/LatestEvent';
 import PushbackWarning from '@/components/ll/PushbackWarning';
+import RideStatusList from '@/components/ll/RideStatusList';
 import TargetWindow from '@/components/ll/TargetWindow';
 import AutopilotContext from '@/contexts/AutopilotContext';
 import BookingDateContext from '@/contexts/BookingDateContext';
@@ -78,6 +81,7 @@ export default function Today({ ref }: HomeTabProps) {
     requestNotifications,
     lastHit,
     lastSkip,
+    rideChecks,
     bookingLog,
     dryRun,
     requireWholeParty,
@@ -137,6 +141,17 @@ export default function Today({ ref }: HomeTabProps) {
   const plan = [...targetsHere].sort(
     (a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity)
   );
+  const rides = rideRows({
+    targets: statusListOrder(targetsHere),
+    checks: rideChecks,
+    bookingLog,
+    lastSkip,
+    held,
+    bookedIllIds: new Set(
+      heldSingleLL(plans, park.id, bookingDate).map(item => item.experienceId)
+    ),
+    nameOf,
+  });
   const soundStatus = useSyncExternalStore(
     subscribeAudioStatus,
     audioStatus,
@@ -147,7 +162,7 @@ export default function Today({ ref }: HomeTabProps) {
     screenAwakeStatus,
     screenAwakeStatus
   );
-  const checkSound = () => void soundCheck();
+  const checkSound = () => void testAlarm();
   // Armed means it will act: a paused target keeps its arming but is counted
   // with the paused, not with the armed.
   const armed = targetsHere.filter(t => targetActs(t) && !t.paused).length;
@@ -296,7 +311,11 @@ export default function Today({ ref }: HomeTabProps) {
             </Button>
           </div>
         )}
-        <LatestEvent event={activity} />
+        {enabled && rides.length > 0 ? (
+          <RideStatusList rows={rides} />
+        ) : (
+          <LatestEvent event={activity} />
+        )}
         <AutopilotStatus status={status} onRestart={restart} />
       </div>
 
@@ -441,7 +460,7 @@ export default function Today({ ref }: HomeTabProps) {
                 : 'Test alert sound before starting Autopilot.'}
           </span>
           <Button type="small" onClick={checkSound}>
-            Test sound
+            Test alarm
           </Button>
         </div>
       )}

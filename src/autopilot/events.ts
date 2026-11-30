@@ -1,3 +1,4 @@
+import { ILL_ALERT } from '@/autopilot/ill';
 import { syncedParkTimeAt } from '@/autopilot/schedule';
 import { modeText } from '@/autopilot/status';
 import { PollerStatus } from '@/autopilot/usePoller';
@@ -24,6 +25,7 @@ export const SKIP_TEXT: Record<string, string> = {
   'unresolved-change':
     'its last change has no definite result; check Disney Plans',
   'outside-window': 'the advertised time was outside the window',
+  'no-time-in-window': 'no time in your window yet',
   'overlaps-plans': 'it clashed with something already booked',
   'not-modifiable': 'Disney marked the reservation unmodifiable',
   'no-longer-wanted': 'you changed the plan while the request was in flight',
@@ -123,6 +125,18 @@ function actionEvent(entry: BookingLogEntry): AutopilotEvent {
     case 'failed': {
       const why = detail ? `: ${detail}` : '';
       return { at, level: 'warn', text: `Failed on ${name}${why}` };
+    }
+    case 'ill': {
+      if (detail?.startsWith('Better Single LL')) {
+        return { at, level: 'info', text: detail };
+      }
+      const price = detail ? ` (${detail})` : '';
+      const when = returnTime ? ` at ${fmt(returnTime)}` : '';
+      return {
+        at,
+        level: 'info',
+        text: `${ILL_ALERT}: ${name}${when}${price}`,
+      };
     }
     default:
       return unhandledStatus(status);

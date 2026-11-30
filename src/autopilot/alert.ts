@@ -1,5 +1,8 @@
 import type { NotificationTag } from '@/storageNamespace';
 
+import { AlarmTone, loadAlertPrefs, resolvedChannel } from './alertSettings';
+import { ntfyClickUrl, publishNtfy } from './ntfy';
+
 export type AlertPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
 /** Two-note chime. A single tone is easy to miss in a noisy park. */
@@ -9,6 +12,10 @@ const PEAK_GAIN = 0.3;
 /** Attack/release ramp. Gating a sine abruptly produces an audible click. */
 const RAMP_S = 0.01;
 const VIBRATE_MS = [120, 60, 120];
+/** A park-floor buzz: long pulses, repeated while a continuous alarm runs. */
+const VIBRATE_ALARM = [280, 90, 280, 90, 280, 160, 480];
+/** One pass of a loud tone. Continuous mode loops this until Stop. */
+const ALARM_ONCE_S = 3.6;
 /**
  * One clock for every in-memory deadline in this module.
  *
@@ -43,6 +50,15 @@ let pendingBackgroundResume:
   | undefined;
 /** Newest alert waiting for one shared resume; concurrent finds make one chime. */
 let pendingChimeAt: number | undefined;
+let pendingAlarm:
+  | {
+      tone: AlarmTone;
+      continuous: boolean;
+      title: string;
+      body?: string;
+      at: number;
+    }
+  | undefined;
 let soundCheckGeneration = 0;
 let testChimeBlockedUntil = -Infinity;
 const audioStatusListeners = new Set<StatusListener>();
@@ -80,6 +96,14 @@ function deliverPendingChime(ctx: AudioContext): void {
   playChime(ctx);
 }
 
+function deliverPendingAlarm(ctx: AudioContext): void {
+  const requested = pendingAlarm;
+  if (!requested || audioCtx !== ctx || ctx.state !== 'running') return;
+  pendingAlarm = undefined;
+  if (deadlineNow() - requested.at > RESUME_REPLAY_MS) return;
+  startAlarm(requested);
+}
+
 function observeAudioState(ctx: AudioContext): boolean {
   const running = audioCtx === ctx && ctx.state === 'running';
   if (running) {
@@ -89,6 +113,7 @@ function observeAudioState(ctx: AudioContext): boolean {
       pendingBackgroundResume = undefined;
     }
     deliverPendingChime(ctx);
+    deliverPendingAlarm(ctx);
   }
   publishAudioStatus();
   return running;
@@ -100,6 +125,7 @@ function setAudioContext(next: AudioContext | undefined): void {
   audioCtx = next;
   pendingBackgroundResume = undefined;
   pendingChimeAt = undefined;
+  pendingAlarm = undefined;
   ++soundCheckGeneration;
   testChimeBlockedUntil = -Infinity;
   if (next) {
@@ -281,6 +307,7 @@ export function primeAudio(): void {
   if (!ctx) return;
   // A deliberate user gesture supersedes every automatic or diagnostic wait.
   pendingChimeAt = undefined;
+  pendingAlarm = undefined;
   ++soundCheckGeneration;
   if (pendingBackgroundResume?.ctx === ctx) {
     pendingBackgroundResume = undefined;
@@ -428,14 +455,293 @@ export async function soundCheck(): Promise<AudioStatus> {
   return audioStatus();
 }
 
-function tryVibrate(): void {
+function tryVibrate(pattern: number | number[] = VIBRATE_MS): void {
   // Android only in practice; iOS Safari does not implement it.
   if (typeof navigator?.vibrate !== 'function') return;
   try {
-    navigator.vibrate(VIBRATE_MS);
+    navigator.vibrate(pattern);
   } catch {
     // Ignore: vibration is never essential.
   }
+}
+
+type AlarmListener = () => void;
+export interface AlarmBannerState {
+  title: string;
+  body?: string;
+  continuous: boolean;
+}
+let alarmBanner: AlarmBannerState | null = null;
+const alarmListeners = new Set<AlarmListener>();
+let alarmOscillators: { stop: (when?: number) => void }[] = [];
+let alarmLoop: ReturnType<typeof setInterval> | undefined;
+let alarmHide: ReturnType<typeof setTimeout> | undefined;
+let alarmVibrate: ReturnType<typeof setInterval> | undefined;
+
+function publishAlarm(): void {
+  for (const listener of alarmListeners) listener();
+}
+
+export function alarmBannerState(): AlarmBannerState | null {
+  return alarmBanner;
+}
+
+export function subscribeAlarm(listener: AlarmListener): () => void {
+  alarmListeners.add(listener);
+  return () => alarmListeners.delete(listener);
+}
+
+function clearAlarmTimers(): void {
+  if (alarmLoop) clearInterval(alarmLoop);
+  if (alarmHide) clearTimeout(alarmHide);
+  if (alarmVibrate) clearInterval(alarmVibrate);
+  alarmLoop = undefined;
+  alarmHide = undefined;
+  alarmVibrate = undefined;
+}
+
+/** Stop the tone, the vibration, and the on-screen banner. */
+export function stopAlarm(): void {
+  clearAlarmTimers();
+  const now = audioCtx?.currentTime;
+  for (const osc of alarmOscillators) {
+    try {
+      osc.stop(now);
+    } catch {
+      // Already stopped.
+    }
+  }
+  alarmOscillators = [];
+  if (alarmBanner) {
+    alarmBanner = null;
+    publishAlarm();
+  }
+  tryVibrate(0);
+}
+
+interface ToneStep {
+  type: OscillatorType;
+  hz: number;
+  /** Seconds from the start of this pass. */
+  at: number;
+  dur: number;
+  /** End frequency, when the step rises. */
+  hzTo?: number;
+  gain: number;
+}
+
+function sirenSteps(): ToneStep[] {
+  const step = 0.22;
+  const steps: ToneStep[] = [];
+  const count = Math.round(ALARM_ONCE_S / step);
+  for (let i = 0; i < count; i++) {
+    steps.push({
+      type: 'square',
+      hz: i % 2 === 0 ? 880 : 1320,
+      at: i * step,
+      dur: step,
+      gain: 1,
+    });
+  }
+  return steps;
+}
+
+function klaxonSteps(): ToneStep[] {
+  const on = 0.16;
+  const gap = 0.1;
+  const steps: ToneStep[] = [];
+  for (let at = 0; at + on <= ALARM_ONCE_S; at += on + gap) {
+    steps.push({ type: 'sawtooth', hz: 520, at, dur: on, gain: 1 });
+  }
+  return steps;
+}
+
+function beepSteps(): ToneStep[] {
+  const on = 0.07;
+  const gap = 0.05;
+  const steps: ToneStep[] = [];
+  for (let at = 0; at + on <= ALARM_ONCE_S; at += on + gap) {
+    steps.push({ type: 'square', hz: 1046, at, dur: on, gain: 1 });
+  }
+  return steps;
+}
+
+function risingSteps(): ToneStep[] {
+  return [0, 1.8].map(at => ({
+    type: 'sawtooth' as const,
+    hz: 440,
+    hzTo: 1760,
+    at,
+    dur: 1.6,
+    gain: 1,
+  }));
+}
+
+function bellSteps(): ToneStep[] {
+  return [0, 0.9, 1.8, 2.7].map(at => ({
+    type: 'sine' as const,
+    hz: 988,
+    at,
+    dur: 0.7,
+    gain: 0.85,
+  }));
+}
+
+function stepsFor(tone: AlarmTone): ToneStep[] {
+  switch (tone) {
+    case 'klaxon':
+      return klaxonSteps();
+    case 'beep':
+      return beepSteps();
+    case 'rising':
+      return risingSteps();
+    case 'bell':
+      return bellSteps();
+    case 'chime':
+      return [];
+    default:
+      return sirenSteps();
+  }
+}
+
+function scheduleSteps(ctx: AudioContext, steps: ToneStep[], t0: number): void {
+  let compressor: DynamicsCompressorNode | undefined;
+  if (typeof ctx.createDynamicsCompressor === 'function') {
+    compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -6;
+    compressor.knee.value = 0;
+    compressor.ratio.value = 20;
+    compressor.attack.value = 0.002;
+    compressor.release.value = 0.04;
+    compressor.connect(ctx.destination);
+  }
+  for (const step of steps) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = step.type;
+    const start = t0 + step.at;
+    const end = start + step.dur;
+    const freq = osc.frequency as OscillatorFrequency;
+    if (step.hzTo !== undefined && freq.linearRampToValueAtTime) {
+      freq.setValueAtTime?.(step.hz, start);
+      freq.linearRampToValueAtTime(step.hzTo, end);
+    } else {
+      freq.value = step.hz;
+    }
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(step.gain, start + 0.008);
+    gain.gain.linearRampToValueAtTime(0, end);
+    if (compressor) gain.connect(compressor);
+    else gain.connect(ctx.destination);
+    osc.connect(gain);
+    osc.start(start);
+    osc.stop(end + 0.02);
+    alarmOscillators.push(osc);
+  }
+}
+
+interface OscillatorFrequency {
+  value: number;
+  setValueAtTime?: (value: number, time: number) => void;
+  linearRampToValueAtTime?: (value: number, time: number) => void;
+}
+
+function playTonePass(ctx: AudioContext, tone: AlarmTone): number {
+  if (tone === 'chime') {
+    playChime(ctx);
+    return CHIME_HZ.length * NOTE_S;
+  }
+  const steps = stepsFor(tone);
+  scheduleSteps(ctx, steps, ctx.currentTime + 0.02);
+  return ALARM_ONCE_S;
+}
+
+function showAlarm(
+  state: AlarmBannerState,
+  holdMs: number,
+  looping: boolean
+): void {
+  alarmBanner = state;
+  publishAlarm();
+  if (!looping) {
+    alarmHide = setTimeout(() => {
+      alarmHide = undefined;
+      if (!alarmLoop) stopAlarm();
+    }, holdMs);
+    (alarmHide as unknown as { unref?: () => void }).unref?.();
+  }
+}
+
+/**
+ * Play the chosen tone now. A continuous alarm loops until `stopAlarm`.
+ * A one-shot plays a few seconds and then the banner goes away.
+ */
+export function startAlarm(options: {
+  tone: AlarmTone;
+  continuous: boolean;
+  title: string;
+  body?: string;
+}): void {
+  const ctx = audioCtx;
+  if (!ctx || ctx.state !== 'running') return;
+  stopAlarm();
+  const seconds = playTonePass(ctx, options.tone);
+  const harsh = options.tone !== 'chime';
+  tryVibrate(harsh ? VIBRATE_ALARM : VIBRATE_MS);
+  if (options.continuous) {
+    alarmLoop = setInterval(() => {
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      playTonePass(audioCtx, options.tone);
+      if (harsh) tryVibrate(VIBRATE_ALARM);
+    }, seconds * 1000);
+    (alarmLoop as unknown as { unref?: () => void }).unref?.();
+    alarmVibrate = alarmLoop;
+  }
+  showAlarm(
+    {
+      title: options.title,
+      body: options.body,
+      continuous: options.continuous,
+    },
+    seconds * 1000 + 400,
+    options.continuous
+  );
+}
+
+/** Hear one tone, once, from a button. */
+export async function previewTone(tone: AlarmTone): Promise<void> {
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  const running = await settleWithin(
+    ctx,
+    resumeAudioFromGesture(ctx),
+    SOUND_CHECK_TIMEOUT_MS
+  );
+  unlockOutput(ctx);
+  if (!running || audioCtx !== ctx) return;
+  startAlarm({ tone, continuous: false, title: 'Preview' });
+}
+
+/** Play the saved tone the way a real find would, from a button. */
+export async function testAlarm(): Promise<AudioStatus> {
+  const ctx = ensureAudioContext();
+  if (!ctx) return audioStatus();
+  const running = await settleWithin(
+    ctx,
+    resumeAudioFromGesture(ctx),
+    SOUND_CHECK_TIMEOUT_MS
+  );
+  unlockOutput(ctx);
+  publishAudioStatus();
+  if (running && audioCtx === ctx) {
+    const prefs = loadAlertPrefs();
+    startAlarm({
+      tone: prefs.tone,
+      continuous: prefs.continuous,
+      title: 'Test alarm',
+    });
+  }
+  return audioStatus();
 }
 
 export interface AlertOptions {
@@ -466,8 +772,42 @@ export function fireAlert({
   sound = true,
   vibrate = true,
 }: AlertOptions): void {
-  if (sound) chime();
-  if (vibrate) tryVibrate();
+  const prefs = loadAlertPrefs();
+  const channel = resolvedChannel(prefs);
+  const toneOn = sound && channel !== 'ntfy';
+  const pushOn = channel !== 'tone' && prefs.ntfyTopic.length > 0;
+  if (toneOn) {
+    const ctx = audioCtx;
+    if (ctx?.state === 'running') {
+      startAlarm({
+        tone: prefs.tone,
+        continuous: prefs.continuous,
+        title,
+        body,
+      });
+    } else if (prefs.tone === 'chime') {
+      chime();
+    } else if (ctx) {
+      pendingAlarm = {
+        tone: prefs.tone,
+        continuous: prefs.continuous,
+        title,
+        body,
+        at: deadlineNow(),
+      };
+      void resumeAudioInBackground(ctx).then(() => deliverPendingAlarm(ctx));
+    }
+  }
+  if (vibrate && toneOn) {
+    tryVibrate(prefs.tone === 'chime' ? VIBRATE_MS : VIBRATE_ALARM);
+  }
+  if (pushOn) {
+    publishNtfy(prefs.ntfyTopic, {
+      title,
+      message: body?.trim() ? body : title,
+      click: ntfyClickUrl(),
+    });
+  }
   if (typeof Notification === 'undefined') return;
   if (Notification.permission !== 'granted') return;
   try {
@@ -481,5 +821,6 @@ export function fireAlert({
 
 /** Test seam: drop the cached AudioContext. */
 export function resetAudioForTests(): void {
+  stopAlarm();
   setAudioContext(undefined);
 }

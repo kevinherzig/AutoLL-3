@@ -14,6 +14,7 @@ import {
 } from '@/testing';
 
 import BackupRestore from '../BackupRestore';
+import Polling from '../Polling';
 import SettingsButton from './SettingsButton';
 import { describeSession } from './describeSession';
 
@@ -86,14 +87,32 @@ describe('SettingsButton', () => {
     jest.useRealTimers();
   });
 
+  it('opens the polling screen', () => {
+    jest.useFakeTimers();
+    nav.goTo.mockClear();
+    render(
+      <nav.Provider>
+        <SettingsButton />
+      </nav.Provider>
+    );
+    fireEvent.click(screen.getByTitle('Settings Menu'));
+    fireEvent.click(screen.getByText('Polling'));
+    act(() => jest.runAllTimers());
+    expect(nav.goTo).toHaveBeenCalledWith(<Polling />);
+    jest.useRealTimers();
+  });
+
   // The failure a backup guards against is forgetting to make one, so the menu
   // says how long it has been every time it opens.
-  it('says when the last backup was', () => {
+  it('says when the last backup was', async () => {
     render(<SettingsButton />);
     fireEvent.click(screen.getByTitle('Settings Menu'));
     expect(screen.getByLabelText('Last backup')).toHaveTextContent(
       'Last backup: never'
     );
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
     fireEvent.click(screen.getByTestId('shade'));
     recordBackup(new Date());
     fireEvent.click(screen.getByTitle('Settings Menu'));

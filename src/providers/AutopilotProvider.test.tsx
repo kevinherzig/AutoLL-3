@@ -9,7 +9,9 @@ import type { RequestControl } from '@/api/client';
 import { Booking, notePlansGaps } from '@/api/itinerary';
 import { Experience, FlexExperience } from '@/api/ll';
 import { fireAlert, primeAudio, rearmAudio } from '@/autopilot/alert';
+import { saveAlertPrefs } from '@/autopilot/alertSettings';
 import { AutoBookLedger, CONFIRM_ABSENT_POLLS } from '@/autopilot/autobook';
+import { ILL_ALERT } from '@/autopilot/ill';
 import {
   LEASE_TTL_MS,
   QUARANTINE_KEY,
@@ -138,6 +140,7 @@ function Probe() {
     setRequireWholeParty,
     lastSkip,
     skipCounts,
+    rideChecks,
     sessionLog,
     dropSummaries,
     bookedCount,
@@ -173,6 +176,7 @@ function Probe() {
       <span data-testid="lastSkip">
         {lastSkip ? `${lastSkip.name}: ${lastSkip.reason}` : ''}
       </span>
+      <span data-testid="rideMessage">{rideChecks?.[BZ]?.message ?? ''}</span>
       <span data-testid="skipCounts">{JSON.stringify(skipCounts)}</span>
       <button
         onClick={() => {
@@ -406,6 +410,9 @@ function setupBooking({
   // A search a person started: NextLL. Stops at a 429 rather than waiting,
   // and after a session with nothing booked.
   handStarted = false,
+  // Slots the times endpoint would list for the generated offer. Defaults to
+  // the offer's own return, so an out-of-window offer stays out of the window.
+  windowSlots = undefined as ParkTime[] | undefined,
 } = {}) {
   const guests = jest.fn(async () => {
     if (guestsStatus !== undefined) {
@@ -439,6 +446,16 @@ function setupBooking({
         guests: { eligible: guests, ineligible: [] },
       };
     }
+  );
+  const times = jest.fn(async (current: { start: { time: ParkTime } }) => [
+    windowSlots ?? [current.start.time],
+  ]);
+  const changeOfferTime = jest.fn(
+    async (current: { start: { time: ParkTime } }, time: ParkTime) => ({
+      ...current,
+      start: new DateTime(TODAY, time),
+      end: new DateTime(TODAY, time.add({ hours: 1 })),
+    })
   );
   let bookCalls = 0;
   const book = jest.fn(
@@ -502,6 +519,8 @@ function setupBooking({
                 guests,
                 offer,
                 book,
+                times,
+                changeOfferTime,
                 experienced: ({ id }: { id: string }) =>
                   experiencedIds.includes(id),
               },
@@ -544,6 +563,8 @@ function setupBooking({
     guests,
     offer,
     book,
+    times,
+    changeOfferTime,
     pollPlans,
     offeredIds,
     offerOptions,
@@ -592,33 +613,24 @@ describe('AutopilotProvider', () => {
     expect(anyRunning()).toBe(false);
   });
 
-  it('alerts for a watched experience that is available', async () => {
+  it('does not alert just because a watched Multi Pass is available', async () => {
     saveWatchList([{ experienceId: BZ }]);
     setup([available(BZ, new ParkTime(11, 5))]);
     await enable();
-    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(1));
-    expect(fireAlert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-${TODAY}-${BZ}`,
-      })
-    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(fireAlert).not.toHaveBeenCalled();
   });
 
-  // Alerting deliberately spans dates, and the tag is what stops a repeat
-  // replacing rather than stacking -- so without the date in it, a find for
-  // today would silently destroy the notification for a future date's find on
-  // the same attraction.
-  it('names the date, and keys the alert by it, on a future date', async () => {
+  it('does not alert for a Multi Pass on a future date either', async () => {
     saveWatchList([{ experienceId: BZ }]);
     setup([available(BZ, new ParkTime(11, 5))], { bookingDate: TOMORROW });
     await enable();
-    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(1));
-    expect(fireAlert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tag: `${NOTIFICATION_TAG_NAMESPACE}autopilot-${TOMORROW}-${BZ}`,
-        body: expect.stringContaining('on '),
-      })
-    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(fireAlert).not.toHaveBeenCalled();
   });
 
   it('stays silent for an experience that is not watched', async () => {
@@ -631,21 +643,137 @@ describe('AutopilotProvider', () => {
     expect(fireAlert).not.toHaveBeenCalled();
   });
 
-  it('alerts only once while the same offer persists', async () => {
+  it('stays silent while the same Multi Pass offer persists', async () => {
     saveWatchList([{ experienceId: BZ }]);
     setup([available(BZ, new ParkTime(11, 5))]);
     await enable();
-    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(1));
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000 * 3);
     });
+    expect(fireAlert).not.toHaveBeenCalled();
+  });
+
+  it('alerts once for a Single Lightning Lane and does not book it', async () => {
+    saveWatchList([{ experienceId: BZ, ill: true }]);
+    const { pollExperiences } = setup([
+      {
+        ...available(BZ, new ParkTime(11, 20)),
+        flex: { available: false },
+        individual: {
+          available: true,
+          displayPrice: '$15',
+          nextAvailableTime: new ParkTime(11, 20),
+        },
+      },
+    ]);
+    await enable();
+    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(1));
+    expect(fireAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: ILL_ALERT,
+        tag: `${NOTIFICATION_TAG_NAMESPACE}ill-${TODAY}-${BZ}`,
+      })
+    );
+    expect(screen.getByTestId('sessionLog')).toHaveTextContent('1');
+    const asked = pollExperiences.mock.calls.length;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() =>
+      expect(pollExperiences.mock.calls.length).toBeGreaterThan(asked)
+    );
     expect(fireAlert).toHaveBeenCalledTimes(1);
   });
 
-  // The window governs what autopilot will take, not what it tells you about.
-  // Silencing the alert too would hide the one fact worth knowing -- that the
-  // ride came back at all -- and leave a screen that says nothing happened.
-  it('alerts outside the window but will not book there', async () => {
+  it('alerts again when a Single Pass sells out and then returns', async () => {
+    const ride = {
+      ...available(BZ, new ParkTime(11, 20)),
+      flex: { available: false as const },
+      individual: {
+        available: true,
+        displayPrice: '$15',
+        nextAvailableTime: new ParkTime(11, 20),
+      },
+    };
+    saveWatchList([{ experienceId: BZ, ill: true }]);
+    setup([ride]);
+    await enable();
+    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(1));
+    ride.individual = { ...ride.individual, available: false };
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(fireAlert).toHaveBeenCalledTimes(1);
+    ride.individual = {
+      ...ride.individual,
+      available: true,
+      nextAvailableTime: new ParkTime(12),
+    };
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(2));
+  });
+
+  it('tries a Multi Pass modify for a better Single Pass time and logs the 410', async () => {
+    const name = wdw.experience(BZ).name;
+    saveWatchList([{ experienceId: BZ, ill: true }]);
+    const { offer } = setupBooking({
+      offerErrors: [410],
+      experiences: [
+        {
+          ...available(BZ, new ParkTime(11)),
+          flex: { available: false },
+          individual: {
+            available: true,
+            displayPrice: '$15',
+            nextAvailableTime: new ParkTime(11),
+          },
+        },
+      ],
+      plans: [
+        {
+          type: 'LL',
+          subtype: 'SP',
+          id: 'sp-1',
+          facilityId: BZ,
+          name,
+          park: mk,
+          experience: wdw.experience(BZ),
+          land: wdw.experience(BZ).land,
+          start: new DateTime(TODAY, new ParkTime(16)),
+          end: new DateTime(TODAY, new ParkTime(17)),
+          modifiable: false,
+          guests: [{ id: 'g1', name: 'A', entitlementId: 'ent-sp' }],
+        } as Booking,
+      ],
+    });
+    await enable();
+    await waitFor(() => expect(fireAlert).toHaveBeenCalled());
+    expect(fireAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: `Better Single Pass: ${name}`,
+        body: '4:00 PM now, 11:00 AM available',
+      })
+    );
+    expect(offer).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        booking: expect.objectContaining({
+          guests: [expect.objectContaining({ entitlementId: 'ent-sp' })],
+        }),
+      })
+    );
+    expect(screen.getByTestId('sessionLog')).toHaveTextContent('2');
+    const asked = offer.mock.calls.length;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(offer).toHaveBeenCalledTimes(asked);
+  });
+
+  it('will not book a Multi Pass outside the window, and does not alert', async () => {
     saveWatchList([
       { experienceId: BZ, autoBook: true, after: new ParkTime(15) },
     ]);
@@ -656,9 +784,55 @@ describe('AutopilotProvider', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
-    expect(fireAlert).toHaveBeenCalled();
-    expect(offer).not.toHaveBeenCalled();
+    expect(fireAlert).not.toHaveBeenCalled();
+    // The earliest tipboard time is before the window, so the search asks for
+    // the window start. The only slot Disney returns is still that early one,
+    // and that is not booked.
+    expect(offer).toHaveBeenCalled();
+    expect(offer.mock.calls[0]?.[2]).toMatchObject({
+      targetTime: new ParkTime(15),
+    });
     expect(book).not.toHaveBeenCalled();
+    expect(screen.getByTestId('rideMessage')).not.toHaveTextContent(/earlier/i);
+  });
+
+  it('books the earliest slot inside 4:30–5:30 PM when an earlier one is also open', async () => {
+    saveWatchList([
+      {
+        experienceId: BZ,
+        autoBook: true,
+        after: new ParkTime(16, 30),
+        before: new ParkTime(17, 30),
+      },
+    ]);
+    const { book, offer, changeOfferTime } = setupBooking({
+      offerHour: 14,
+      experiences: [available(BZ, new ParkTime(14))],
+      windowSlots: [
+        new ParkTime(14),
+        new ParkTime(16, 45),
+        new ParkTime(17, 15),
+        new ParkTime(18),
+      ],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    expect(offer.mock.calls[0]?.[2]).toMatchObject({
+      targetTime: new ParkTime(16, 30),
+    });
+    expect(changeOfferTime).toHaveBeenCalledWith(
+      expect.anything(),
+      new ParkTime(16, 45)
+    );
+    const booked = book.mock.calls[0]?.[0] as { start: { time: ParkTime } };
+    expect(String(booked.start.time)).toBe('16:45:00');
+    expect(screen.getByTestId('rideMessage')).toHaveTextContent(
+      'Booked for 4:45 PM'
+    );
+    expect(screen.getByTestId('rideMessage')).not.toHaveTextContent(
+      /earlier|outside the window/i
+    );
+    expect(fireAlert).not.toHaveBeenCalled();
   });
 
   // Plans cost a request and change rarely, so they refresh on a slower
@@ -1082,6 +1256,62 @@ describe('AutopilotProvider auto-move', () => {
     } as unknown as Booking;
   }
 
+  it('moves a never-modified booking the guests call says is already held', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book, offerOptions } = setupBooking({
+      offerHour: 11,
+      plans: [
+        {
+          ...heldAt(19),
+          guests: [{ id: 'swid-1', name: 'A', entitlementId: 'original-ent' }],
+        } as Booking,
+      ],
+      guestsResult: {
+        eligible: [],
+        ineligible: [
+          {
+            id: 'g1',
+            name: 'A',
+            ineligibleReason: 'EXPERIENCE_LIMIT_REACHED',
+          },
+        ],
+      },
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    const booking = (
+      offerOptions[0] as {
+        booking?: { guests: { id: string; entitlementId: string }[] };
+      }
+    ).booking;
+    expect(booking?.guests[0]).toMatchObject({
+      id: 'g1',
+      entitlementId: 'original-ent',
+    });
+  });
+
+  it('asks Disney for the start of a later window', async () => {
+    saveWatchList([
+      {
+        experienceId: BZ,
+        autoModify: true,
+        after: new ParkTime(16),
+        before: new ParkTime(18),
+      },
+    ]);
+    const { book, offerOptions } = setupBooking({
+      offerHour: 16,
+      offerMinute: 10,
+      experiences: [available(BZ, new ParkTime(9))],
+      plans: [heldAt(9)],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    expect(offerOptions[0]).toMatchObject({
+      targetTime: new ParkTime(16),
+    });
+  });
+
   it('moves an existing reservation to a much better time', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     const { book, offerOptions } = setupBooking({
@@ -1094,6 +1324,30 @@ describe('AutopilotProvider auto-move', () => {
     // the existing reservation rather than a date.
     expect(offerOptions[0]).toHaveProperty('booking');
     expect(offerOptions[0]).not.toHaveProperty('date');
+    await waitFor(() => expect(fireAlert).toHaveBeenCalledTimes(1));
+    expect(fireAlert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: `Moved ${wdw.experience(BZ).name}`,
+        body: '7:00 PM to 11:00 AM',
+      })
+    );
+  });
+
+  it('stays quiet on a move when that alert is switched off', async () => {
+    saveAlertPrefs({
+      tone: 'siren',
+      continuous: false,
+      channel: 'auto',
+      ntfyTopic: '',
+      onModify: false,
+      onSingle: true,
+      onBetter: true,
+    });
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book } = setupBooking({ offerHour: 11, plans: [heldAt(19)] });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    expect(fireAlert).not.toHaveBeenCalled();
   });
 
   it('leaves a reservation alone when auto-move is off', async () => {
@@ -1427,16 +1681,16 @@ describe('AutopilotProvider stopping a hand-started search at its goal', () => {
 });
 
 describe('AutopilotProvider pause', () => {
-  it('still alerts but takes no action while paused', async () => {
+  it('takes no action while paused, and does not alert for the open time', async () => {
     saveWatchList([{ experienceId: BZ, autoBook: true, paused: true }]);
     const { book, offer } = setupBooking({
       experiences: [available(BZ, new ParkTime(11))],
     });
     await enable();
-    await waitFor(() => expect(fireAlert).toHaveBeenCalled());
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
+    expect(fireAlert).not.toHaveBeenCalled();
     expect(offer).not.toHaveBeenCalled();
     expect(book).not.toHaveBeenCalled();
   });
@@ -2361,12 +2615,7 @@ describe('AutopilotProvider when Disney pushes back', () => {
     await runTicks(6);
     expect(guests).toHaveBeenCalledTimes(1);
     expect(pollExperiences).toHaveBeenCalledTimes(asked);
-    expect(fireAlert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: expect.stringContaining('has stopped'),
-        body: expect.stringMatching(/^Disney refused a request/),
-      })
-    );
+    expect(fireAlert).not.toHaveBeenCalled();
   });
 
   // Starting again is the person's call: allowed, and not given a grace
@@ -2486,9 +2735,7 @@ describe('AutopilotProvider when Disney pushes back', () => {
     expect(mode()).toHaveTextContent('waiting');
     expectWait(THROTTLE_WAIT_FIRST_MS);
     expect(anyRunning()).toBe(true);
-    expect(fireAlert).toHaveBeenCalledWith(
-      expect.objectContaining({ title: expect.stringContaining('is waiting') })
-    );
+    expect(fireAlert).not.toHaveBeenCalled();
 
     // Nothing is asked inside the wait...
     const asked = pollExperiences.mock.calls.length;
@@ -3100,10 +3347,7 @@ describe('AutopilotProvider passkey', () => {
     await waitFor(() =>
       expect(screen.getByTestId('passkey')).toHaveTextContent('unlocked')
     );
-    // Disney's rule is the Tier 1 limit; the hold is Autopilot's own.
-    expect(fireAlert).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Tier 1 limit lifted' })
-    );
+    expect(fireAlert).not.toHaveBeenCalled();
   });
 
   // The unlock was a bare boolean cleared only by turning autopilot off and
@@ -4454,16 +4698,22 @@ describe('AutopilotProvider across booking dates', () => {
     });
     await enable();
     await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
-    expect(offerOptions[0]).toEqual({
-      booking: expect.objectContaining({ id: 'ent-1' }),
-    });
+    expect(offerOptions[0]).toEqual(
+      expect.objectContaining({
+        booking: expect.objectContaining({ id: 'ent-1' }),
+      })
+    );
+    expect(offerOptions[0]).not.toHaveProperty('date');
 
     await act(async () => setBookingDate(TOMORROW));
     await runTicks(2);
     expect(book).toHaveBeenCalledTimes(2);
-    expect(offerOptions[1]).toEqual({
-      booking: expect.objectContaining({ id: 'ent-2' }),
-    });
+    expect(offerOptions[1]).toEqual(
+      expect.objectContaining({
+        booking: expect.objectContaining({ id: 'ent-2' }),
+      })
+    );
+    expect(offerOptions[1]).not.toHaveProperty('date');
   });
 
   // The release path itself, on one date. The settle loop swept `book` locks
@@ -5053,15 +5303,7 @@ describe('AutopilotProvider ledger calls in a tick', () => {
 describe('AutopilotProvider given an unreadable booking date', () => {
   beforeEach(() => setTime('09:00'));
 
-  /**
-   * The one status change that has to reach somebody who is not looking.
-   *
-   * Every other alert announces something gained. This announces that nothing
-   * more will be -- and it fires on the same transition that releases the wake
-   * lock, so the screen the message would otherwise have appeared on goes dark
-   * a moment later.
-   */
-  it('says out loud that it has stopped, once per run', async () => {
+  it('does not sound when a run stops', async () => {
     const fired = jest.mocked(fireAlert);
     saveWatchList([{ experienceId: BZ, autoBook: true }]);
     const { setBookingDate } = setupBooking();
@@ -5072,19 +5314,11 @@ describe('AutopilotProvider given an unreadable booking date', () => {
     }
     expect(screen.getByTestId('mode')).toHaveTextContent('stopped');
 
-    const stops = fired.mock.calls.filter(([options]) =>
-      String(options.tag ?? '').includes('stopped-')
-    );
-    expect(stops).toHaveLength(1);
-    expect(stops[0]?.[0].title).toContain('stopped');
-
-    // Still stopped on later ticks, and still only said once.
-    await runTicks(3, BACKOFF_BASE_MS * 2 ** MAX_CONSECUTIVE_FAILURES);
     expect(
       fired.mock.calls.filter(([options]) =>
         String(options.tag ?? '').includes('stopped-')
       )
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
 
   it('stops and says why, rather than acting on a date nobody chose', async () => {

@@ -2,6 +2,7 @@ import { use } from 'react';
 
 import { attractionName } from '@/autopilot/attractionName';
 import { SKIP_TEXT } from '@/autopilot/events';
+import { DISNEY_APP_URL, ILL_ALERT } from '@/autopilot/ill';
 import {
   DEMOTION_MIN_COVERED_DAYS,
   LEARNED_MIN_DAYS,
@@ -131,6 +132,42 @@ function BookingAction({ entry }: { entry: BookingLogEntry }) {
         <>
           skipped <b>{entry.name}</b>
           {entry.detail ? `: ${SKIP_TEXT[entry.detail] ?? entry.detail}` : ''}
+        </>
+      );
+    case 'ill':
+      if (entry.detail?.startsWith('Better Single LL')) {
+        return (
+          <>
+            {entry.detail}{' '}
+            <a
+              className="underline"
+              href={DISNEY_APP_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open Disney
+            </a>
+          </>
+        );
+      }
+      return (
+        <>
+          <b>{entry.name}</b>: {ILL_ALERT}
+          {entry.returnTime && (
+            <>
+              {' '}
+              at <Time time={entry.returnTime} />
+            </>
+          )}
+          {entry.detail ? ` · ${entry.detail}` : ''}{' '}
+          <a
+            className="underline"
+            href={DISNEY_APP_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open Disney
+          </a>
         </>
       );
     default:

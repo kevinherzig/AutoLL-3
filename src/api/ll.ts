@@ -7,6 +7,7 @@ import { avatarUrl } from './avatar';
 import { ApiClient, RequestControl, requireMutationControl } from './client';
 import { Booking, LLMP, isLLMP } from './itinerary';
 import { Experience as ExpData, InvalidId, Park, Resort } from './resort';
+import { getSensorData, resetSensorData } from './sensor-data';
 
 export type { LLMP };
 
@@ -526,6 +527,64 @@ export abstract class LLClient extends ApiClient {
     this.#lastOffer = offer;
     return offer;
   }
+
+  /**
+   * Ask Disney what a change offer for an existing entitlement looks like.
+   *
+   * This is the modify-offer request and nothing else. It does not book,
+   * purchase, cancel, or follow a redirect.
+   */
+  async probeChangeOffer(data: unknown): Promise<ProbeHttpResult> {
+    const { swid, accessToken } = authStore.getData();
+    const sd = getSensorData();
+    const sensor = typeof sd === 'string' ? sd : await sd;
+    this.rateLimit.enforce();
+    const response = await fetch(this.origin + MOD_OFFER_PATH, {
+      method: 'POST',
+      redirect: 'manual',
+      referrer: '',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: {
+        'Accept-Language': 'en-US',
+        Authorization: `BEARER ${accessToken}`,
+        'Content-Type': 'application/json',
+        'x-user-id': swid,
+        'x-acf-sensor-data': sensor,
+        'x-app-id': 'ANDROID',
+      },
+      body: JSON.stringify(data),
+    });
+    if (response.status === 403) resetSensorData();
+    const headers: Record<string, string> = {};
+    for (const name of PROBE_RESPONSE_HEADERS) {
+      const value = response.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    const body = await response.text();
+    return { status: response.status, headers, body };
+  }
+}
+
+/** The only Disney endpoint a Single LL change probe may call. */
+export const MOD_OFFER_PATH =
+  '/ea-vas/planning/api/v1/experiences/mod/offerset/generate';
+
+const PROBE_RESPONSE_HEADERS = [
+  'content-type',
+  'retry-after',
+  'date',
+  'cache-control',
+  'x-request-id',
+  'x-correlation-id',
+  'x-disney-request-id',
+  'correlation-id',
+] as const;
+
+export interface ProbeHttpResult {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
 }
 
 export const BOOKINGS_KEY = storageKey('ll.bookings');

@@ -13,6 +13,7 @@ import useNews from '@/hooks/useNews';
 import { navigate } from '@/navigate';
 import onVisible from '@/onVisible';
 
+import AlarmBanner from './AlarmBanner';
 import LoginForm from './LoginForm';
 import Merlock from './ll/Merlock';
 
@@ -20,10 +21,6 @@ export const NEWS_VERSION = 0;
 
 /** Where anyone who ran the bookmarklet on a page it cannot use is sent. */
 const START_PAGE = `${PAGES_BASE}/start.html`;
-
-function disableDoubleTapZoom() {
-  document.body.addEventListener('click', () => null);
-}
 
 export default function App() {
   const [resort, setResort] = useState<Resort>();
@@ -45,7 +42,6 @@ export default function App() {
   const initialLoginRequired = useRef(loginRequired);
 
   useEffect(() => {
-    disableDoubleTapZoom();
     authStore.onUnauthorized = () => {
       setLoginReason('expired');
       requireLogin(true);
@@ -107,18 +103,21 @@ export default function App() {
   }, [loginRequired]);
 
   return (
-    disclaimer ||
-    news ||
-    (loginRequired && resort && (
-      <LoginForm
-        resort={resort}
-        reason={loginReason}
-        onLogin={data => {
-          authStore.setData(data);
-          requireLogin(false);
-        }}
-      />
-    )) ||
-    content
+    <>
+      <AlarmBanner />
+      {disclaimer ||
+        news ||
+        (loginRequired && resort && (
+          <LoginForm
+            resort={resort}
+            reason={loginReason}
+            onLogin={data => {
+              authStore.setData(data);
+              requireLogin(false);
+            }}
+          />
+        )) ||
+        content}
+    </>
   );
 }

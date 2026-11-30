@@ -1325,6 +1325,16 @@ export interface AutoBookDeps {
    * Optional, and only passed when the setting is on.
    */
   partyIsAcceptable?: (guests: Guests) => boolean;
+  /**
+   * Move an offer that came back outside the window onto a slot inside it.
+   *
+   * Absent, an out-of-window offer is abandoned. Present, the caller lists
+   * the offer's slots and returns the offer retargeted at the earliest one
+   * inside the window, or undefined when none is.
+   */
+  shiftIntoWindow?: (
+    offer: Offer<undefined>
+  ) => Promise<Offer<undefined> | undefined>;
 }
 
 /**
@@ -1332,9 +1342,9 @@ export interface AutoBookDeps {
  *
  * Sequence is deliberate: check the cheap guards first, then generate the
  * offer, then re-check the offer's real return time, and only then book. An
- * offer that falls outside the window is abandoned rather than adjusted --
- * `changeOfferTime` costs another round trip and may not find anything better,
- * and the next poll tick will try again in about a second anyway.
+ * offer that falls outside the window is moved to the earliest returned slot
+ * inside it when the caller can list those slots. With no such list, the
+ * offer is abandoned rather than booked at a time the user excluded.
  */
 export async function attemptAutoBook(
   target: WatchTarget,
@@ -1348,6 +1358,7 @@ export async function attemptAutoBook(
     stillWanted,
     partyIsAcceptable,
     requestControl,
+    shiftIntoWindow,
   }: AutoBookDeps
 ): Promise<AutoBookOutcome> {
   const allowed = shouldAttempt(target, ledger);
@@ -1358,7 +1369,14 @@ export async function attemptAutoBook(
   }
 
   try {
-    const offer = await createOffer(experience, guests.eligible);
+    let offer = await createOffer(experience, guests.eligible);
+    if (!inWindow(offer.start.time, target) && shiftIntoWindow) {
+      const shifted = await shiftIntoWindow(offer);
+      if (!shifted || !inWindow(shifted.start.time, target)) {
+        return { status: 'skipped', reason: 'offer-outside-window' };
+      }
+      offer = shifted;
+    }
     const acceptable = offerIsAcceptable(offer, target);
     if (!acceptable.ok) {
       return { status: 'skipped', reason: acceptable.reason };

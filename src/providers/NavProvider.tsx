@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import NavContext, { NavError } from '@/contexts/NavContext';
 import ScreensContext, {
@@ -31,16 +31,19 @@ export default function NavProvider({
   const nav = useRef({
     goTo(elem: React.JSX.Element, options?: { replace?: boolean }) {
       let pos = getHashPos();
-      let key: number;
+      // Store the screen before the hash changes. `hashchange` can run before
+      // this function returns when the main thread is busy, and the handler
+      // used to see a hash past the end of the stack and call `history.back()`,
+      // which closed the screen the tap had just opened.
       if (options?.replace) {
-        key = stack.current[pos]?.key ?? nextKey();
+        const key = stack.current[pos]?.key ?? nextKey();
+        stack.current[pos] = { elem, key };
         setScreens(screens => ({ ...screens, activeScreen: elem }));
-      } else {
-        stack.current = stack.current.slice(0, ++pos);
-        location.hash = `#${pos}`;
-        key = nextKey();
+        return;
       }
-      stack.current[pos] = { elem, key };
+      stack.current = stack.current.slice(0, ++pos);
+      stack.current[pos] = { elem, key: nextKey() };
+      location.hash = `#${pos}`;
     },
     goBack<P, C extends React.FC<P>>({
       screen: Screen,
@@ -104,6 +107,13 @@ export default function NavProvider({
   }, []);
 
   const pos = Math.min(getHashPos(), stack.current.length - 1);
+  const depth = useRef(pos);
+  // A pushed screen starts at the top. Going back leaves the tab's own
+  // effect to restore the offset it saved, which runs before this one.
+  useLayoutEffect(() => {
+    if (pos > depth.current) window.scrollTo(0, 0);
+    depth.current = pos;
+  }, [pos]);
   return (
     <NavContext value={nav.current}>
       <ScreensContext value={screens}>

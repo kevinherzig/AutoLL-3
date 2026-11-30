@@ -1,12 +1,13 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 
 import { Experience } from '@/api/ll';
-import { WatchTarget, targetApplies } from '@/autopilot/watchlist';
+import { WatchTarget, targetActs, targetApplies } from '@/autopilot/watchlist';
 import Button from '@/components/Button';
 import Disclosure from '@/components/Disclosure';
 import Screen from '@/components/Screen';
 import Toggle from '@/components/Toggle';
 import ContextStrip from '@/components/ll/ContextStrip';
+import IllWatch from '@/components/ll/IllWatch';
 import TargetCard from '@/components/ll/TargetCard';
 import AutopilotContext from '@/contexts/AutopilotContext';
 import BookingDateContext from '@/contexts/BookingDateContext';
@@ -105,17 +106,23 @@ export default function Configure({
   const anyBookThenMove = targetsHere.some(t => t.bookThenMove);
   const pausedCount = targetsHere.filter(t => t.paused).length;
   const anyAutoSwap = targetsHere.some(t => t.autoSwap);
-  // Only Multi Pass attractions can be watched: matching reads the `flex`
-  // field, and bg1 has no Single Pass booking flow, so offering Single Pass
-  // headliners here would promise something it cannot deliver.
+  // Only Multi Pass attractions go in the list below: matching reads `flex`,
+  // and this app does not book a Single Lightning Lane. Rides selling one are
+  // offered in the Single Lightning Lane section, alert only.
   const watchable = experiences
     .filter((exp): exp is Experience => !!exp.flex)
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const matchesFilter = (exp: Experience) =>
     exp.name.toLowerCase().includes(filterText.trim().toLowerCase());
+  // A Single LL watch that is not also armed for a Multi Pass is set up in
+  // its own section, without the chips that book.
+  const illOnly = (target?: WatchTarget) =>
+    !!target?.ill && !targetActs(target) && !target.passkey;
+  const regularHere = targetsHere.filter(target => !illOnly(target));
   const watched = watchable.filter(
-    exp => isWatched(exp.id) && matchesFilter(exp)
+    exp =>
+      isWatched(exp.id) && matchesFilter(exp) && !illOnly(targetFor(exp.id))
   );
   const unwatched = watchable.filter(
     exp => !isWatched(exp.id) && matchesFilter(exp)
@@ -148,6 +155,9 @@ export default function Configure({
     emptyWatched =
       `Still saved, but the LL list is not loaded, so none of the ` +
       `${targetsHere.length} can be shown. Refresh it from Today or Plan check.`;
+  } else if (regularHere.length === 0) {
+    emptyWatched =
+      'No Multi Pass watches. Single Lightning Lane watches are in the section below.';
   } else {
     // Borrowed from the "not on this park's list today" wording above: the
     // targets exist, the tipboard is loaded, and it simply does not carry them
@@ -265,7 +275,7 @@ export default function Configure({
         </p>
       )}
 
-      <h3>Watching ({targetsHere.length})</h3>
+      <h3>Watching ({regularHere.length})</h3>
       <label className="mt-2 block text-sm">
         <span className="font-semibold">Filter attractions</span>
         <input
@@ -414,6 +424,8 @@ export default function Configure({
           </div>
         </Disclosure>
       )}
+
+      <IllWatch filterText={filterText} />
 
       <h3>Lightning Lane attractions</h3>
       {watchable.length === 0 ? (

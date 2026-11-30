@@ -214,18 +214,26 @@ export const DEFAULT_SETTINGS: AutopilotSettings = {
 
 /** Not day-scoped: a preference about the party, not about a visit. */
 export function loadSettings(): AutopilotSettings {
-  const stored = kvdb.get<Partial<AutopilotSettings>>(SETTINGS_KEY);
-  return {
-    ...DEFAULT_SETTINGS,
-    // Only a literal true enables it; anything else stored reads as off.
-    requireWholeParty: stored?.requireWholeParty === true,
-    dryRun: stored?.dryRun === true,
-    // Read the same way as the two above, which it was not until 2026-09: it
-    // used to be `!== false`, so absence meant on. Both halves have to agree
-    // -- flipping DEFAULT_SETTINGS alone would have changed nothing, because
-    // `undefined !== false` is still true.
-    avoidOverlaps: stored?.avoidOverlaps === true,
-  };
+  try {
+    const stored = kvdb.get<unknown>(SETTINGS_KEY);
+    const record =
+      stored && typeof stored === 'object' && !Array.isArray(stored)
+        ? (stored as Partial<AutopilotSettings>)
+        : undefined;
+    return {
+      ...DEFAULT_SETTINGS,
+      // Only a literal true enables it; anything else stored reads as off.
+      requireWholeParty: record?.requireWholeParty === true,
+      dryRun: record?.dryRun === true,
+      // Read the same way as the two above, which it was not until 2026-09: it
+      // used to be `!== false`, so absence meant on. Both halves have to agree
+      // -- flipping DEFAULT_SETTINGS alone would have changed nothing, because
+      // `undefined !== false` is still true.
+      avoidOverlaps: record?.avoidOverlaps === true,
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
 }
 
 export function saveSettings(settings: AutopilotSettings): void {
@@ -525,7 +533,12 @@ export function skipsKey(watchListKey: WatchListKey): StorageKey {
 export function loadSkipTally(watchListKey: WatchListKey): SkipTally {
   const stored = kvdb.getDaily<StoredSkipTally>(skipsKey(watchListKey));
   const counts: Record<string, number> = {};
-  for (const [reason, count] of Object.entries(stored?.counts ?? {})) {
+  const rawCounts = stored?.counts;
+  const countRecord =
+    rawCounts && typeof rawCounts === 'object' && !Array.isArray(rawCounts)
+      ? rawCounts
+      : {};
+  for (const [reason, count] of Object.entries(countRecord)) {
     if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
       counts[reason] = count;
     }

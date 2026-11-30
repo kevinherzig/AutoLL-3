@@ -1,7 +1,16 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 
 import { wdw } from '@/__fixtures__/resort';
-import { ParkTime } from '@/datetime';
+import { LightningLane } from '@/api/itinerary';
+import { PROBE_CONFIRM } from '@/autopilot/illProbe';
+import { DateTime, ParkTime } from '@/datetime';
+import { TODAY } from '@/testing';
 
 import Configure, { UNDO_MS } from './Configure';
 import {
@@ -552,5 +561,63 @@ describe('Configure passkey strategy', () => {
         )
       )
     ).toBeVisible();
+  });
+});
+
+describe('Probe change offer', () => {
+  const ride = wdw.experience('16767284');
+  const pass = {
+    type: 'LL',
+    subtype: 'SP',
+    id: 'ent-1',
+    facilityId: ride.id,
+    name: ride.name,
+    park: ride.park,
+    land: ride.land,
+    experience: ride,
+    start: new DateTime(TODAY, new ParkTime(16)),
+    cancellable: false,
+    modifiable: true,
+    guests: [
+      {
+        id: 'guest-secret-value',
+        name: 'Mickey',
+        entitlementId: 'entitlement-secret',
+      },
+    ],
+  } as LightningLane;
+
+  it('confirms before asking and never books', async () => {
+    const probeChangeOffer = jest.fn(async (data: unknown) => {
+      void data;
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: '{"offerType":"SAMPLE","price":0}',
+      };
+    });
+    const book = jest.fn();
+    setup({
+      plans: [pass],
+      ll: { probeChangeOffer, book },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Probe change offer' }));
+    expect(screen.getByText(PROBE_CONFIRM)).toBeVisible();
+    expect(probeChangeOffer).not.toHaveBeenCalled();
+    expect(book).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Disney' }));
+    await waitFor(() => expect(probeChangeOffer).toHaveBeenCalledTimes(1));
+    const sent = probeChangeOffer.mock.calls[0]?.[0] as unknown as {
+      experienceId: string;
+      originalEntitlementIds: string[];
+    };
+    expect(sent.experienceId).toBe(ride.id);
+    expect(sent.originalEntitlementIds).toEqual(['entitlement-secret']);
+    expect(book).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByText(/Disney answered 200/)).toBeVisible()
+    );
+    expect(screen.queryByText(/guest-secret-value/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/entitlement-secret/)).not.toBeInTheDocument();
   });
 });

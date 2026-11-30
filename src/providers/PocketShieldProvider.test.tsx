@@ -306,7 +306,7 @@ describe('the two provider trees', () => {
   it.each([['src/components/ll/Merlock.tsx'], ['harness/HarnessApp.tsx']])(
     'mounts the shield in %s',
     path => {
-      expect(source(path)).toContain('<PocketShieldProvider>');
+      expect(source(path)).toContain('<PocketShieldProvider');
     }
   );
 

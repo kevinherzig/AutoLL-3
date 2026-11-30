@@ -23,6 +23,7 @@ export default function Button<P>(
   const cls = `${TYPES[type || 'normal']} ${className || ''} ${color ?? `${use(ThemeContext).bg} text-white`} ${border ?? 'border border-black/20 rounded-lg'}`;
   return (
     <button
+      type="button"
       onClick={async event => {
         event.stopPropagation();
         if (back) {

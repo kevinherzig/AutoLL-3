@@ -35,7 +35,9 @@
 
 @layer base {
   html {
-    @apply touch-manipulation overflow-hidden bg-white text-black;
+    /* `manipulation` disables double-tap zoom without a document click
+       listener, which was a second handler on every tap. */
+    @apply touch-manipulation bg-white text-black;
   }
 
   html * {
@@ -44,7 +46,10 @@
   }
 
   body {
-    @apply fixed inset-0 overflow-auto underline-offset-2;
+    /* The document itself scrolls, so iOS Safari can collapse its toolbar.
+       A fixed inner scroller left the page unscrollable and the bar open. */
+    @apply underline-offset-2;
+    min-height: 100dvh;
   }
 
   p {

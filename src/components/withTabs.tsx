@@ -1,4 +1,4 @@
-import { use, useCallback, useRef } from 'react';
+import { use, useCallback, useMemo, useRef } from 'react';
 
 import NavContext from '@/contexts/NavContext';
 import TabsContext, { TabDef } from '@/contexts/TabContext';
@@ -17,8 +17,21 @@ export default function withTabs<N extends string>(
       },
       [tabName, goTo]
     );
-    const scrollPos = useRef(Object.fromEntries(tabs.map(t => [t.name, 0])));
+    const positions = useRef(Object.fromEntries(tabs.map(t => [t.name, 0])));
     const active = tabs.find(({ name }) => name === tabName) ?? tabs[0];
+    const activeName = active?.name ?? '';
+    // A fresh object every render re-subscribed the scroll listener on every
+    // poll, and the effect then jumped the scroller back to the saved offset.
+    // After a long run that fought the tap which had just opened a screen.
+    const scrollPos = useMemo(
+      () => ({
+        get: () => positions.current[activeName] ?? 0,
+        set: (pos: number) => {
+          positions.current[activeName] = pos;
+        },
+      }),
+      [activeName]
+    );
 
     if (!active) return null;
 
@@ -28,14 +41,7 @@ export default function withTabs<N extends string>(
           tabs,
           active,
           changeTab: changeTab as (tab: string) => void,
-          scrollPos: {
-            get: () => {
-              return scrollPos.current[active.name] ?? 0;
-            },
-            set: pos => {
-              scrollPos.current[active.name] = pos;
-            },
-          },
+          scrollPos,
           footer,
         }}
       >

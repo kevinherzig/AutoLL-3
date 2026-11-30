@@ -12,7 +12,7 @@
  * stops two builds overwriting each other's data, this one stops you
  * mistaking which is which.
  */
-export const APP_NAME = 'AutoLL-3';
+export const APP_NAME = 'AutoLL-3K';
 
 /**
  * The same name as a storage- and event-safe token.
@@ -23,9 +23,11 @@ export const APP_NAME = 'AutoLL-3';
  * `disneyworld.disney.go.com` without overwriting each other, so this value
  * must differ between builds even though nothing ever shows it to anyone.
  *
- * Kept beside `APP_NAME` rather than derived from it: the derivation is a
- * one-liner, but a silent change in how it strips punctuation would silently
- * repoint every stored key. `appIdentity.test.ts` asserts the two agree.
+ * Kept beside `APP_NAME` rather than derived from it. The name this fork
+ * shows gained a K (`AutoLL-3K`); deriving the slug from that would move
+ * every stored key off the namespace already on Kevin's phone. The slug
+ * stays the storage name. `appIdentity.test.ts`
+ * holds the two apart on purpose.
  */
 export const APP_SLUG = 'autoll3';
 
@@ -36,7 +38,7 @@ export const APP_SLUG = 'autoll3';
  * line, so the full name does not fit beside them. `aLL-3` keeps the `LL`
  * that every one of these builds is named for and says which this is.
  */
-export const APP_SHORT = 'aLL-3';
+export const APP_SHORT = 'aLL-3K';
 
 /**
  * A one-glyph favicon.
@@ -56,14 +58,28 @@ export const APP_ICON = '🧪';
  *
  * The bookmarklet runs injected into Disney's origin and has none of its own,
  * so the handful of pages that cannot run there -- the start page, the OAuth
- * responder, the news feed -- are served from GitHub Pages instead. The path
- * segment is the repository name, which is also `APP_NAME`.
+ * responder, the news feed -- are served from this site. This fork is
+ * self-hosted at the site root (`https://ll.herzig.net/`), not under a
+ * repository path on GitHub Pages.
  *
  * One constant rather than three spelled-out URLs: these are the addresses
  * that must never point at a sibling build, because the responder in
- * particular is handed a live Disney session.
+ * particular is handed a live Disney session. No trailing slash: callers
+ * append `/start.html` and the rest.
  */
-export const PAGES_BASE = `https://mbs1234.github.io/${APP_NAME}`;
+export const PAGES_BASE = 'https://ll.herzig.net';
+
+/**
+ * Vite `base` for a build served from `pagesBase`.
+ *
+ * `/` when the site is the origin root, so `bg1.js` is
+ * `https://ll.herzig.net/bg1.js`. A pages URL that still lives under a path
+ * keeps that path, with the trailing slash Vite requires.
+ */
+export function pagesBasePath(pagesBase: string = PAGES_BASE): string {
+  const path = new URL(pagesBase).pathname;
+  return path.endsWith('/') ? path : `${path}/`;
+}
 
 declare const __BUILD_REV__: string | undefined;
 

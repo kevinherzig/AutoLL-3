@@ -297,6 +297,71 @@ describe('Today', () => {
     ).toBeVisible();
   });
 
+  it('shows each watched ride, including one not checked yet', () => {
+    setup({
+      enabled: true,
+      status: {
+        ...OFF,
+        mode: 'approach',
+        polls: 3,
+        lastCycleMs: 80,
+        averageCycleMs: 90,
+      },
+      targets: [
+        { experienceId: BZ, name: 'Big Thunder', rank: 2, autoBook: true },
+        { experienceId: DB, name: 'Tower of Terror', rank: 1, autoBook: true },
+      ],
+      experiences: [llExperience(BZ), llExperience(DB)],
+      rideChecks: {
+        [DB]: {
+          experienceId: DB,
+          name: 'Tower of Terror',
+          at: new ParkTime(13, 4),
+          message: 'Skipped: the time was not enough better to move for',
+          level: 'info',
+          checks: 3,
+        },
+      },
+    });
+    const list = screen.getByRole('list', { name: 'Rides being watched' });
+    const rows = within(list).getAllByRole('listitem');
+    // Rank 1 first. An unchecked ride is named from the tipboard, not the
+    // target's fallback.
+    expect(rows[0]).toHaveTextContent('Tower of Terror');
+    expect(rows[1]).toHaveTextContent(llExperience(BZ).name);
+    expect(rows[0]).toHaveTextContent(
+      'Skipped: the time was not enough better to move for'
+    );
+    expect(rows[0]).toHaveTextContent('3 checks');
+    expect(rows[1]).toHaveTextContent('Waiting for first check');
+    expect(screen.getByText(/Checking often/)).toBeVisible();
+    expect(screen.getByText(/Local timing/)).toBeVisible();
+    expect(
+      screen.queryByText(
+        /Skipped Tower of Terror: the time was not enough better to move for/
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it('lists a Single LL watch ahead of a higher-priority Multi Pass', () => {
+    const ill = '16767284';
+    setup({
+      enabled: true,
+      status: { ...OFF, mode: 'approach', polls: 1 },
+      targets: [
+        { experienceId: DB, rank: 1, autoBook: true },
+        { experienceId: ill, rank: 9, ill: true },
+      ],
+      experiences: [llExperience(DB), llExperience(ill)],
+    });
+    const rows = within(
+      screen.getByRole('list', { name: 'Rides being watched' })
+    ).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent(llExperience(ill).name);
+    expect(rows[0]).toHaveTextContent('Single LL');
+    expect(rows[1]).toHaveTextContent(llExperience(DB).name);
+  });
+
   // A forgotten dry run would look like a broken booker, so it is loud.
   it('shows a prominent banner while a dry run is on', () => {
     setup({ dryRun: true });
@@ -640,7 +705,7 @@ describe('Today alert sound', () => {
   // only ever report failure.
   it('says nothing where the browser has no audio at all', () => {
     setup({ enabled: true });
-    expect(screen.queryByText('Test sound')).not.toBeInTheDocument();
+    expect(screen.queryByText('Test alarm')).not.toBeInTheDocument();
   });
 
   it('warns while sound would be silent', () => {
@@ -680,7 +745,7 @@ describe('Today alert sound', () => {
     const ctx = fakeAudio('suspended');
     setup({ enabled: true });
     await act(async () => {
-      screen.getByText('Test sound').click();
+      screen.getByText('Test alarm').click();
     });
     expect(ctx.resume).toHaveBeenCalled();
     // Actually played, not merely woken: the point of the button is hearing it.
@@ -695,7 +760,7 @@ describe('Today alert sound', () => {
     });
     setup({ enabled: true });
     await act(async () => {
-      screen.getByText('Test sound').click();
+      screen.getByText('Test alarm').click();
     });
     expect(screen.getByText(/Alert sound is not armed/)).toBeVisible();
   });
