@@ -5,10 +5,12 @@ import { ParkTime } from '@/datetime';
 import {
   WATCHLIST_KEY,
   WatchTarget,
+  canonicalExperienceId,
   earliestInWindow,
   inWindow,
   loadWatchList,
   matchWatchList,
+  parseWatchList,
   saveWatchList,
   selectNewAlerts,
   shiftOfferIntoWindow,
@@ -44,6 +46,24 @@ const at = (h: number, m = 0) => new ParkTime(h, m);
 const target = (experienceId: string, rest: Partial<WatchTarget> = {}) => ({
   experienceId,
   ...rest,
+});
+
+describe('parseWatchList()', () => {
+  it('rewrites a Bluey watch saved under the entertainment id', () => {
+    expect(canonicalExperienceId('412604727')).toBe('412862995');
+    const [kept] = parseWatchList([
+      { experienceId: '412604727', autoBook: true, name: "Bluey's Wild World" },
+      { experienceId: '412862995', autoModify: true },
+    ]);
+    expect(kept).toMatchObject({
+      experienceId: '412862995',
+      autoBook: true,
+      name: "Bluey's Wild World",
+    });
+    expect(parseWatchList([{ experienceId: '80010114' }])).toEqual([
+      expect.objectContaining({ experienceId: '80010114' }),
+    ]);
+  });
 });
 
 describe('targetActs()', () => {

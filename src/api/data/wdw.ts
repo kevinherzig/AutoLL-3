@@ -1353,6 +1353,22 @@ export const experiences: ResortData['experiences'] = {
     priority: 3.2,
     avgWait: 11,
   },
+  // The Lightning Lane facility. 412604727, below, is the entertainment
+  // listing of the same place and is not what the tipboard offers. Confirmed
+  // 4 Dec 2026: ThemeParks.wiki entity d5dfc051-f951-40ac-8774-3e9961331ab9
+  // is "Bluey's Wild World at Conservation Station" in Animal Kingdom with
+  // externalId 412862995;entityType=Attraction, and theberm.org records a
+  // standby queue for that id at Rafiki's Planet Watch. Opened 26 May 2026.
+  // Not a re-theme of another ride. Waits on theberm run about 5–45 minutes,
+  // so it ranks with the other non-headline Animal Kingdom selections.
+  412862995: {
+    name: "Bluey's Wild World at Conservation Station",
+    land: conservation,
+    type: 'A',
+    geo: [28.36533, -81.58872],
+    priority: 3.4,
+    avgWait: 20,
+  },
 
   // Animal Kingdom - Entertainment
   412604727: {

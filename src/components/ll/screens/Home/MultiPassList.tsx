@@ -3,6 +3,7 @@ import { memo, use, useEffect, useRef, useState } from 'react';
 import { isLLMP } from '@/api/itinerary';
 import { Experience, FlexExperience } from '@/api/ll';
 import { Park } from '@/api/resort';
+import { canonicalExperienceId } from '@/autopilot/watchlist';
 import Screen from '@/components/Screen';
 import Tab from '@/components/Tab';
 import { Time } from '@/components/Time';
@@ -117,7 +118,9 @@ const Experiences = memo(function Experiences({
   const { bookingDate } = use(BookingDateContext);
   const [starred, setStarred] = useState<Set<string>>(() => {
     const ids = kvdb.get<string[]>(STARRED_KEY) ?? [];
-    return new Set(Array.isArray(ids) ? ids : []);
+    return new Set(
+      (Array.isArray(ids) ? ids : []).map(id => canonicalExperienceId(id))
+    );
   });
   const today = parkDate();
   const isBookingToday = bookingDate === today;

@@ -23,6 +23,8 @@ interface Standby {
 
 interface ApiExperience {
   id: string;
+  /** Present on the tipboard for some facilities. Our catalog name wins when we have one. */
+  name?: string;
   type: 'ATTRACTION' | 'ENTERTAINMENT';
   standby: Standby & { nextShowTime?: string };
   additionalShowTimes?: string[];
@@ -53,6 +55,41 @@ type WithParkTimes<T> = T extends object
           : WithParkTimes<T[K]>;
     }
   : T;
+
+function disneyListedName(exp: { id: string; name?: string }): string {
+  const name = exp.name?.trim();
+  return name || `Attraction ${exp.id}`;
+}
+
+/** A tipboard facility this build has no catalog row for. Still watchable. */
+function unlistedExperience(
+  exp: ApiExperience,
+  park: Park,
+  showTimes: ParkTime[] | undefined,
+  experienced: boolean | undefined
+): Experience {
+  const timed = replaceTimeStrings(exp);
+  return {
+    id: exp.id,
+    name: disneyListedName(exp),
+    type: 'A',
+    unlisted: true,
+    park,
+    land: {
+      name: park.name,
+      sort: 99,
+      color: park.color,
+      theme: park.theme,
+      park,
+    },
+    standby: timed.standby ?? { available: false },
+    ...(timed.flex ? { flex: timed.flex } : {}),
+    ...(timed.individual ? { individual: timed.individual } : {}),
+    ...(timed.virtualQueue ? { virtualQueue: timed.virtualQueue } : {}),
+    showTimes,
+    experienced,
+  };
+}
 
 export function replaceTimeStrings<T extends { [k: string]: any }>(
   obj: T
@@ -351,37 +388,45 @@ export abstract class LLClient extends ApiClient {
     // previous park's windows rather than leave them to be burst for.
     this.nextBookTimes = bookWindows(data.eligibility, date);
 
-    const unknown: string[] = [];
     const mapped = data.availableExperiences.flatMap(exp => {
+      const showTimes = exp.standby?.nextShowTime
+        ? [exp.standby.nextShowTime, ...(exp.additionalShowTimes ?? [])].map(
+            t => ParkTime.from(t)
+          )
+        : undefined;
+      // Only for the current park day. `LLTracker` is day-scoped -- it
+      // loads through `getDaily` and keeps only bookings whose start is
+      // today -- so its answer is always about today, whatever date this
+      // tipboard was fetched for. Stamping it onto a future date said "you
+      // have already ridden this" about a day the party has not been to,
+      // which lifts the one-Tier-1-at-a-time hold for a redemption that
+      // has not happened yet.
+      const experienced =
+        date === parkDate() ? this.tracker.experienced(exp) : undefined;
+      // An id the file has never seen is still a real facility. Keep
+      // Disney's name when the tipboard sent one, and let it be watched
+      // and booked. Asking `experience()` would warn on every poll.
+      // Ids deliberately listed as null are a decision, not staleness,
+      // and stay omitted.
+      if (!this.resort.knows(exp.id)) {
+        return unlistedExperience(exp, park, showTimes, experienced);
+      }
       try {
         return {
           ...replaceTimeStrings(exp),
           ...this.resort.experience(exp.id),
           park,
-          showTimes: exp.standby?.nextShowTime
-            ? [
-                exp.standby.nextShowTime,
-                ...(exp.additionalShowTimes ?? []),
-              ].map(t => ParkTime.from(t))
-            : undefined,
-          // Only for the current park day. `LLTracker` is day-scoped -- it
-          // loads through `getDaily` and keeps only bookings whose start is
-          // today -- so its answer is always about today, whatever date this
-          // tipboard was fetched for. Stamping it onto a future date said "you
-          // have already ridden this" about a day the party has not been to,
-          // which lifts the one-Tier-1-at-a-time hold for a redemption that
-          // has not happened yet.
-          experienced:
-            date === parkDate() ? this.tracker.experienced(exp) : undefined,
+          showTimes,
+          experienced,
         };
       } catch (error) {
         if (!(error instanceof InvalidId)) throw error;
-        // Ids deliberately listed as null are a decision, not staleness.
-        if (!this.resort.knows(exp.id)) unknown.push(exp.id);
         return [];
       }
     });
-    this.unknownExperienceIds = unknown;
+    // A facility the file has never seen is returned above as `unlisted`,
+    // under Disney's name. Null entries stay omitted and are not "unknown".
+    this.unknownExperienceIds = [];
     return mapped;
   }
 

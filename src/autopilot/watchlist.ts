@@ -348,18 +348,40 @@ export function loadWatchList(
 }
 
 /**
+ * Facility ids Disney replaced with a new listing of the same place.
+ *
+ * 412604727 is the entertainment row for Bluey's Wild World. The tipboard
+ * offers the attraction as 412862995. A watch saved against the old id would
+ * never see that offer.
+ */
+const REPLACED_EXPERIENCE_IDS: Record<string, string> = {
+  '412604727': '412862995',
+};
+
+export function canonicalExperienceId(id: string): string {
+  return REPLACED_EXPERIENCE_IDS[id] ?? id;
+}
+
+/**
  * The targets in whatever was stored, or in a backup being restored: one set of
  * rules for both, so a restored list is one the loader would have accepted.
+ *
+ * A replaced facility id is rewritten onto the id Disney lists now. If both
+ * the old and the new id were saved, the new one is kept.
  */
 export function parseWatchList(stored: unknown): WatchTarget[] {
   if (!Array.isArray(stored)) return [];
+  const seen = new Set<string>();
   return (stored as StoredTarget[]).flatMap(t => {
     if (typeof t?.experienceId !== 'string') return [];
+    const experienceId = canonicalExperienceId(t.experienceId);
+    if (seen.has(experienceId)) return [];
+    seen.add(experienceId);
     const after = parseBound(t.after);
     const before = parseBound(t.before);
     return [
       {
-        experienceId: t.experienceId,
+        experienceId,
         ...(typeof t.name === 'string' ? { name: t.name } : {}),
         ...(typeof t.parkId === 'string' ? { parkId: t.parkId } : {}),
         ...(typeof t.date === 'string' ? { date: t.date } : {}),

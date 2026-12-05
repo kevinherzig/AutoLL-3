@@ -99,22 +99,47 @@ describe('LLClientWDW', () => {
         { ...sm, experienced: false },
       ];
       respond(res);
-      expect(await client.experiences(mk, TODAY)).toEqual(exps);
+      const listed = await client.experiences(mk, TODAY);
+      expect(listed.filter(exp => !exp.unlisted)).toEqual(exps);
+      expect(listed.find(exp => exp.id === 'not_a_real_id')).toMatchObject({
+        name: 'Attraction not_a_real_id',
+        unlisted: true,
+        type: 'A',
+        park: mk,
+      });
+      expect(client.unknownExperienceIds).toEqual([]);
       expectFetch(
         `/tipboard-vas/planning/v1/parks/${encodeURIComponent(mk.id)}/experiences`,
         { params: { date: TODAY } },
         true,
         1
       );
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(warn).toHaveBeenLastCalledWith(
-        'Missing experience: not_a_real_id'
-      );
+      expect(warn).not.toHaveBeenCalled();
 
       respond(res);
-      expect(await client.experiences(mk, TODAY)).toEqual(exps);
+      expect(
+        (await client.experiences(mk, TODAY)).filter(exp => !exp.unlisted)
+      ).toEqual(exps);
 
       warn.mockRestore();
+    });
+
+    it('keeps an unknown facility under the name Disney sent', async () => {
+      respond(
+        response({
+          availableExperiences: [
+            { id: '999', name: "Bluey's Wild World at Conservation Station" },
+          ],
+        })
+      );
+      const [exp] = await client.experiences(mk, TODAY);
+      expect(exp).toMatchObject({
+        id: '999',
+        name: "Bluey's Wild World at Conservation Station",
+        unlisted: true,
+        type: 'A',
+      });
+      expect(client.unknownExperienceIds).toEqual([]);
     });
 
     it('uses fallback when no experiences reported by tipboard', async () => {

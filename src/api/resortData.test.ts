@@ -146,6 +146,7 @@ describe('wdw.ts', () => {
     ['412573652', "Rock 'n' Roller Coaster Starring The Muppets"],
     ['412577054', "Soarin' Across America"],
     ['412521565', 'Disney Jr. Mickey Mouse Clubhouse Live!'],
+    ['412862995', "Bluey's Wild World at Conservation Station"],
   ])('carries the current facility id %s', (id, name) => {
     expect(wdw.experiences[id]).toMatchObject({ name });
   });
