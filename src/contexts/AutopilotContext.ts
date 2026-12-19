@@ -120,7 +120,7 @@ export interface AutopilotState {
   /** Dollars. Omit to clear the cap. */
   setIllMaxPrice: (experienceId: string, dollars?: number) => void;
   /**
-   * Minutes earlier a new Single LL return must be. Omit to use the 30-minute
+   * Minutes earlier a new Single LL return must be. Omit to use the 10-minute
    * bar. The scan never requires more than 30.
    */
   setIllImprovement: (experienceId: string, minutes?: number) => void;

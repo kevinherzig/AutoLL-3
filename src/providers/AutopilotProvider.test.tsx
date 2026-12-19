@@ -1390,10 +1390,11 @@ describe('AutopilotProvider auto-move', () => {
 
   it('ignores a gain below the threshold', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
-    // Holding 11:00, offered 10:45 -- only 15 minutes better.
+    // Holding 11:00, offered 10:55 -- only 5 minutes better.
     const { book } = setupBooking({
       offerHour: 10,
-      experiences: [available(BZ, new ParkTime(10, 45))],
+      offerMinute: 55,
+      experiences: [available(BZ, new ParkTime(10, 55))],
       plans: [heldAt(11)],
     });
     await enable();
@@ -2427,8 +2428,8 @@ describe('AutopilotProvider dry run', () => {
     );
   });
 
-  // A rehearsal that logged "would have moved" for a 15-minute gain, when the
-  // live run refuses anything under 30, would teach the user the wrong thing.
+  // A rehearsal that logged "would have moved" for a 5-minute gain, when the
+  // live run refuses anything under 10, would teach the user the wrong thing.
   it('applies the improvement threshold while rehearsing a move', async () => {
     saveSettings({
       ...DEFAULT_SETTINGS,
@@ -2437,8 +2438,8 @@ describe('AutopilotProvider dry run', () => {
     });
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     setupBooking({
-      // Holding 11:00, offered 10:45 -- only 15 minutes better.
-      experiences: [available(BZ, new ParkTime(10, 45))],
+      // Holding 11:00, offered 10:55 -- only 5 minutes better.
+      experiences: [available(BZ, new ParkTime(10, 55))],
       plans: [
         {
           type: 'LL',
@@ -3175,7 +3176,7 @@ describe('AutopilotProvider held rides and already-attempted', () => {
     saveLocks(OTHER_TAB, [`${TODAY}:modify:${BZ}`]);
     setupBooking({
       offerHour: 10,
-      experiences: [available(BZ, new ParkTime(10, 45))],
+      experiences: [available(BZ, new ParkTime(10, 55))],
       plans: [heldAt(11)],
     });
     await enable();
@@ -3184,7 +3185,7 @@ describe('AutopilotProvider held rides and already-attempted', () => {
       new RegExp(`^${wdw.experience(BZ).name}: not-an-improvement$`)
     );
     expect(screen.getByTestId('rideMessage')).toHaveTextContent(
-      'Skipped: later or not enough earlier than current (10:45 AM)'
+      'Skipped: later or not enough earlier than current (10:55 AM)'
     );
   });
 
@@ -3207,7 +3208,7 @@ describe('AutopilotProvider held rides and already-attempted', () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     const { book } = setupBooking({
       offerHour: 18,
-      offerMinute: 50,
+      offerMinute: 55,
       experiences: [available(BZ, new ParkTime(11))],
       plans: [heldAt(19)],
     });
@@ -3215,7 +3216,7 @@ describe('AutopilotProvider held rides and already-attempted', () => {
     await runTicks(2);
     expect(book).not.toHaveBeenCalled();
     expect(screen.getByTestId('rideMessage')).toHaveTextContent(
-      'Skipped: the offer came back later or not enough earlier than current (6:50 PM)'
+      'Skipped: the offer came back later or not enough earlier than current (6:55 PM)'
     );
   });
 

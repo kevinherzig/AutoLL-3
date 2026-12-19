@@ -129,7 +129,7 @@ describe('scanIll()', () => {
     expect(quiet).toEqual([]);
   });
 
-  it('alerts when a held Single LL has a return at least 30 minutes earlier', () => {
+  it('alerts when a held Single LL has a return at least 10 minutes earlier', () => {
     const held = new ParkTime(14);
     const next = new ParkTime(13, 20);
     const { alert, quiet } = scanIll(
@@ -157,7 +157,7 @@ describe('scanIll()', () => {
     expect(alert[0]?.message.includes(ILL_ALERT)).toBe(false);
   });
 
-  it('stays quiet when the earlier time is under 30 minutes or outside the window', () => {
+  it('stays quiet when the earlier time is under 10 minutes or outside the window', () => {
     const held = {
       experienceId: ride,
       name: 'Seven Dwarfs Mine Train',
@@ -166,7 +166,7 @@ describe('scanIll()', () => {
     const close = experience({
       available: true,
       displayPrice: '$15',
-      nextAvailableTime: new ParkTime(13, 40),
+      nextAvailableTime: new ParkTime(13, 52),
     });
     expect(scanIll([close], [watch()], [held]).alert).toEqual([]);
     expect(scanIll([close], [watch()], [held]).quiet[0]?.message).toBe(
@@ -180,8 +180,14 @@ describe('scanIll()', () => {
     expect(
       scanIll([early], [watch({ before: new ParkTime(13) })], [held]).alert
     ).toEqual([]);
+    const clearsFifteen = experience({
+      available: true,
+      displayPrice: '$15',
+      nextAvailableTime: new ParkTime(13, 40),
+    });
     expect(
-      scanIll([close], [watch({ minImprovementMinutes: 15 })], [held]).alert
+      scanIll([clearsFifteen], [watch({ minImprovementMinutes: 15 })], [held])
+        .alert
     ).toHaveLength(1);
   });
 

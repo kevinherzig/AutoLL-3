@@ -37,7 +37,7 @@ export type SearchGoal =
  * A "move" to the same time spends a modify to achieve nothing, and the
  * grid is quantised to five-minute slots in practice -- so anything under a
  * slot is noise. Deliberately smaller than `automodify`'s unattended
- * 30-minute bar: a person is watching this one and named what they wanted.
+ * default improvement bar: a person is watching this one and named what they wanted.
  */
 export const MIN_GAIN_MINUTES = 5;
 
