@@ -705,13 +705,23 @@ export default function AutopilotProvider({
       // The newest skip is kept singly, by name. The counts say why nothing was
       // booked over a morning; this says what just happened. The per-ride
       // record is what lets Today show every target, not only this one.
-      if (name) setLastSkip({ name, reason, at: syncedParkTime() });
+      if (name) {
+        setLastSkip({
+          name,
+          reason,
+          at: syncedParkTime(),
+          ...(detail ? { detail } : {}),
+        });
+      }
       if (name && experienceId) {
-        const why = skipText(reason);
+        const timed =
+          reason === 'not-an-improvement' ||
+          reason === 'offer-not-an-improvement';
+        const why = skipText(reason, timed ? detail : undefined);
         noteRide(
           experienceId,
           name,
-          detail ? `Skipped: ${why} — ${detail}` : `Skipped: ${why}`,
+          detail && !timed ? `Skipped: ${why} — ${detail}` : `Skipped: ${why}`,
           'info'
         );
       }
@@ -1586,7 +1596,9 @@ export default function AutopilotProvider({
             experience.id,
             modifyPlan.reason === 'no-time-in-window'
               ? windowLabel(target)
-              : undefined
+              : modifyPlan.reason === 'not-an-improvement'
+                ? formatTime(hit.returnTime)
+                : undefined
           );
           continue;
         }
@@ -1846,7 +1858,14 @@ export default function AutopilotProvider({
                   : shouldAttempt(hit.target, ledgerRef.current)
             );
             if (!pre.ok) {
-              bumpSkip(pre.reason, experience.name, experience.id);
+              bumpSkip(
+                pre.reason,
+                experience.name,
+                experience.id,
+                pre.reason === 'not-an-improvement'
+                  ? formatTime(candidateTime)
+                  : undefined
+              );
               continue;
             }
             // Rehearsal: marks only so this logs once, and stays out of the
@@ -2311,7 +2330,9 @@ export default function AutopilotProvider({
             experience.id,
             outcome.reason === 'no-eligible-guests'
               ? noEligibleDetail
-              : undefined
+              : 'detail' in outcome
+                ? outcome.detail
+                : undefined
           );
         } else logOutcome(experience.name, outcome, experience.id);
         // Something landed, so a search's session counts from here.

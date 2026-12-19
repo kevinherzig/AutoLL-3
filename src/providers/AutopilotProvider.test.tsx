@@ -3183,6 +3183,40 @@ describe('AutopilotProvider held rides and already-attempted', () => {
     expect(screen.getByTestId('lastSkip')).toHaveTextContent(
       new RegExp(`^${wdw.experience(BZ).name}: not-an-improvement$`)
     );
+    expect(screen.getByTestId('rideMessage')).toHaveTextContent(
+      'Skipped: later or not enough earlier than current (10:45 AM)'
+    );
+  });
+
+  it('names the available time when a move is not enough earlier', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    setupBooking({
+      offerHour: 15,
+      offerMinute: 10,
+      experiences: [available(BZ, new ParkTime(15, 10))],
+      plans: [heldAt(15)],
+    });
+    await enable();
+    await runTicks(2);
+    expect(screen.getByTestId('rideMessage')).toHaveTextContent(
+      'Skipped: later or not enough earlier than current (3:10 PM)'
+    );
+  });
+
+  it('names the offered time when the offer is not enough earlier', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book } = setupBooking({
+      offerHour: 18,
+      offerMinute: 50,
+      experiences: [available(BZ, new ParkTime(11))],
+      plans: [heldAt(19)],
+    });
+    await enable();
+    await runTicks(2);
+    expect(book).not.toHaveBeenCalled();
+    expect(screen.getByTestId('rideMessage')).toHaveTextContent(
+      'Skipped: the offer came back later or not enough earlier than current (6:50 PM)'
+    );
   });
 
   // The lock still has to stop a move that would otherwise go out, including

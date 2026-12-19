@@ -51,7 +51,18 @@ export const SKIP_TEXT: Record<string, string> = {
     'a lock left by an older version of the app is still blocking it',
 };
 
-export const skipText = (reason: string) => SKIP_TEXT[reason] ?? reason;
+export const skipText = (reason: string, detail?: string) => {
+  const text = SKIP_TEXT[reason] ?? reason;
+  // The available or offered return, already formatted for the screen.
+  // Other skip details stay on the ride line, after an em dash.
+  if (
+    detail &&
+    (reason === 'not-an-improvement' || reason === 'offer-not-an-improvement')
+  ) {
+    return `${text} (${detail})`;
+  }
+  return text;
+};
 
 export type EventLevel = 'info' | 'warn' | 'error';
 
@@ -148,7 +159,7 @@ function skipEvent(skip: Skip): AutopilotEvent {
   return {
     at: skip.at,
     level: 'info',
-    text: `Skipped ${skip.name}: ${skipText(skip.reason)}`,
+    text: `Skipped ${skip.name}: ${skipText(skip.reason, skip.detail)}`,
   };
 }
 

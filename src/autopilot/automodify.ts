@@ -72,7 +72,7 @@ export type ModifySkipReason =
 
 export type ModifyOutcome =
   | { status: 'modified'; booking: LLMP; from: ParkTime; to: ParkTime }
-  | { status: 'skipped'; reason: ModifySkipReason }
+  | { status: 'skipped'; reason: ModifySkipReason; detail?: string }
   | {
       status: 'failed';
       error: string;
@@ -556,7 +556,15 @@ export async function attemptAutoModify(
     ledger,
     minImprovementMinutes
   );
-  if (!allowed.ok) return { status: 'skipped', reason: allowed.reason };
+  if (!allowed.ok) {
+    return {
+      status: 'skipped',
+      reason: allowed.reason,
+      ...(allowed.reason === 'not-an-improvement'
+        ? { detail: formatTime(candidateTime) }
+        : {}),
+    };
+  }
   if (guests.eligible.length === 0) {
     return { status: 'skipped', reason: 'no-eligible-guests' };
   }
@@ -596,7 +604,11 @@ export async function attemptAutoModify(
     // Inside the window, never trade to a later time. Outside it, a later
     // time that lands in the window is the move that was asked for.
     if (!moveIsWanted(target, from, to, minImprovementMinutes)) {
-      return { status: 'skipped', reason: 'offer-not-an-improvement' };
+      return {
+        status: 'skipped',
+        reason: 'offer-not-an-improvement',
+        detail: formatTime(to),
+      };
     }
     // An earlier time that lands on top of dinner is not an improvement.
     if (clashes?.(to, offer.itinerary, allowed.existing)) {

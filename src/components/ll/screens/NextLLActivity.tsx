@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 
-import { SKIP_TEXT } from '@/autopilot/events';
+import { SKIP_TEXT, skipText } from '@/autopilot/events';
 import { ILL_ALERT } from '@/autopilot/ill';
 import { TimeSearchState } from '@/autopilot/useTimeSearch';
 import Disclosure from '@/components/Disclosure';
@@ -148,7 +148,7 @@ export function NextLLBookingActivity({
       {lastSkip && (
         <p className="mt-2 text-sm">
           Latest check: <b>{lastSkip.name}</b> &mdash;{' '}
-          {SKIP_TEXT[lastSkip.reason] ?? lastSkip.reason}.
+          {skipText(lastSkip.reason, lastSkip.detail)}.
         </p>
       )}
       {skips.length > 0 && (

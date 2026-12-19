@@ -50,6 +50,8 @@ export interface Skip {
   name: string;
   reason: string;
   at: ParkTime;
+  /** Extra wording for this skip, such as the return time that was refused. */
+  detail?: string;
 }
 
 export interface AutopilotState {

@@ -1,7 +1,7 @@
 import { RequestNotSent } from '@/api/client';
 import { Booking, LLMP } from '@/api/itinerary';
 import { Guest, Guests, Offer, OfferError } from '@/api/ll';
-import { DateTime, ParkTime } from '@/datetime';
+import { DateTime, ParkTime, formatTime } from '@/datetime';
 
 import { AutoBookLedger } from './autobook';
 import {
@@ -375,6 +375,23 @@ describe('attemptAutoModify()', () => {
     expect(d.ledger.bookedCount).toBe(1);
   });
 
+  it('names the advertised time when the move is not enough earlier', async () => {
+    const d = deps();
+    const result = await attemptAutoModify(
+      target(),
+      experience,
+      existingLL(at(15)),
+      at(15, 10),
+      d
+    );
+    expect(result).toEqual({
+      status: 'skipped',
+      reason: 'not-an-improvement',
+      detail: '3:10 PM',
+    });
+    expect(d.createModifyOffer).not.toHaveBeenCalled();
+  });
+
   it('spends no request when the guards refuse', async () => {
     const d = deps();
     await attemptAutoModify(target(), experience, undefined, at(11), d);
@@ -463,6 +480,7 @@ describe('attemptAutoModify()', () => {
     expect(result).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(21)),
     });
     expect(d.book).not.toHaveBeenCalled();
   });
@@ -481,6 +499,7 @@ describe('attemptAutoModify()', () => {
     expect(result).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(18, 50)),
     });
   });
 
@@ -595,6 +614,7 @@ describe('attemptAutoModify()', () => {
     expect(result).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(19).add({ minutes: -justUnder })),
     });
   });
 });
@@ -845,6 +865,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 
@@ -885,6 +906,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 
@@ -926,6 +948,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 
@@ -989,6 +1012,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 

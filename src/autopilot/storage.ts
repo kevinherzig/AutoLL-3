@@ -512,7 +512,12 @@ export interface SkipTally {
 
 interface StoredSkipTally {
   counts?: Record<string, unknown>;
-  last?: { name?: unknown; reason?: unknown; at?: unknown };
+  last?: {
+    name?: unknown;
+    reason?: unknown;
+    at?: unknown;
+    detail?: unknown;
+  };
 }
 
 /**
@@ -546,7 +551,15 @@ export function loadSkipTally(watchListKey: WatchListKey): SkipTally {
   const last = stored?.last;
   const at = typeof last?.at === 'string' ? parseTime(last.at) : undefined;
   return at && typeof last?.name === 'string' && typeof last.reason === 'string'
-    ? { counts, last: { name: last.name, reason: last.reason, at } }
+    ? {
+        counts,
+        last: {
+          name: last.name,
+          reason: last.reason,
+          at,
+          ...(typeof last.detail === 'string' ? { detail: last.detail } : {}),
+        },
+      }
     : { counts };
 }
 
@@ -560,7 +573,12 @@ export function saveSkipTally(
       counts,
       ...(last
         ? {
-            last: { name: last.name, reason: last.reason, at: String(last.at) },
+            last: {
+              name: last.name,
+              reason: last.reason,
+              at: String(last.at),
+              ...(last.detail ? { detail: last.detail } : {}),
+            },
           }
         : {}),
     });
