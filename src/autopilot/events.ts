@@ -14,8 +14,9 @@ export const SKIP_TEXT: Record<string, string> = {
   'partial-party': 'not everyone in the party was eligible',
   'tier-hold': 'held the Tier 1 slot for a better attraction',
   'offer-outside-window': 'the offered time was outside the window',
-  'not-an-improvement': 'the time was not enough better to move for',
-  'offer-not-an-improvement': 'the offer came back not enough better',
+  'not-an-improvement': 'later or not enough earlier than current',
+  'offer-not-an-improvement':
+    'the offer came back later or not enough earlier than current',
   'ambiguous-existing-booking':
     'Disney did not identify which reservation for that attraction was changing',
   'no-eligible-guests': 'nobody was eligible',

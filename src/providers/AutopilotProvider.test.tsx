@@ -3167,10 +3167,10 @@ describe('AutopilotProvider held rides and already-attempted', () => {
     } as unknown as Booking;
   }
 
-  // The ride is held and the advertised time is not enough better to move
-  // for. A leftover modify lock used to hide that and report
+  // The ride is held and the advertised time is later or not enough earlier.
+  // A leftover modify lock used to hide that and report
   // `already-attempted` on every poll.
-  it('says the time is not enough better, even when a modify lock is held', async () => {
+  it('says the time is not enough earlier, even when a modify lock is held', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     saveLocks(OTHER_TAB, [`${TODAY}:modify:${BZ}`]);
     setupBooking({

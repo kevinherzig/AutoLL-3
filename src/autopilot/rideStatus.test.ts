@@ -68,7 +68,7 @@ describe('rideRows()', () => {
           experienceId: 'a',
           name: 'Space Mountain',
           at: at(13, 4),
-          message: 'Skipped: the time was not enough better to move for',
+          message: 'Skipped: later or not enough earlier than current',
           level: 'info',
           checks: 2,
         },
@@ -82,7 +82,7 @@ describe('rideRows()', () => {
         },
       ],
     });
-    expect(rows[0]?.message).toMatch(/not enough better/);
+    expect(rows[0]?.message).toMatch(/not enough earlier than current/);
     expect(rows[0]?.at).toEqual(at(13, 4));
   });
 
