@@ -263,7 +263,7 @@ describe('Configure auto-move', () => {
     });
     open('What these actions do');
     expect(screen.getByText(/Auto-move is on/)).toBeVisible();
-    expect(screen.getByText(/at least 30 minutes/)).toBeVisible();
+    expect(screen.getByText(/at least 10 minutes/)).toBeVisible();
     expect(screen.getByText(/never to a later time/)).toBeVisible();
   });
 

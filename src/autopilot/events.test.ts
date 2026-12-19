@@ -5,7 +5,7 @@ import { PollerStatus } from '@/autopilot/usePoller';
 import { BookingLogEntry } from '@/contexts/AutopilotContext';
 import { ParkTime } from '@/datetime';
 
-import { SKIP_TEXT, latestActivity, latestEvent } from './events';
+import { SKIP_TEXT, latestActivity, latestEvent, skipText } from './events';
 
 const now = new ParkTime(11, 45);
 const off: PollerStatus = { mode: 'off', consecutiveFailures: 0, polls: 0 };
@@ -308,6 +308,31 @@ describe('SKIP_TEXT', () => {
     ];
     expect(declared.length).toBeGreaterThan(10);
     expect(declared.filter(reason => !(reason in SKIP_TEXT))).toEqual([]);
+  });
+
+  it('adds the refused return time when one was passed', () => {
+    expect(skipText('not-an-improvement')).toBe(
+      'later or not enough earlier than current'
+    );
+    expect(skipText('not-an-improvement', '3:10 PM')).toBe(
+      'later or not enough earlier than current (3:10 PM)'
+    );
+    expect(skipText('offer-not-an-improvement', '3:10 PM')).toBe(
+      'the offer came back later or not enough earlier than current (3:10 PM)'
+    );
+    expect(
+      latestActivity({
+        bookingLog: [],
+        lastSkip: {
+          name: 'Space Mountain',
+          reason: 'not-an-improvement',
+          detail: '3:10 PM',
+          at: now,
+        },
+      })?.text
+    ).toBe(
+      'Skipped Space Mountain: later or not enough earlier than current (3:10 PM)'
+    );
   });
 
   // The hand-kept list above proves a label exists; this proves the label is

@@ -187,8 +187,9 @@ export type ActionKind = 'book' | 'modify' | 'swap';
  *
  * Only action kinds now. There was briefly a `change` member here, meant to
  * lock a *reservation* rather than an attraction -- but mutual exclusion does
- * not belong in this set at all. An attempt lock is anti-thrash: session-scoped,
- * shared as a union, never given back for a modify, and therefore unable to say
+ * not belong in this set at all. An attempt lock covers one in-flight or
+ * unresolved action, is shared as a union, and is given back after a
+ * successful modify so a later better time can be taken. It cannot say
  * whether anything is happening *now*. Exclusion lives in `lease.ts`, which is
  * exclusive, expiring and owned by an instance. Keeping the two apart is what
  * stopped a search deferring to a marker for work that finished at 9am, and
@@ -283,9 +284,10 @@ function legacyEvidenceKey(date: string, undated: string): string {
  *
  * Attempts are recorded per action kind, not per attraction. Booking an
  * attraction and later moving that same booking to a better time are two
- * distinct, each-once actions -- and the book-then-move strategy depends on
- * the second not being blocked by the first. Thrash is still bounded: at most
- * one booking and one move per attraction per session.
+ * distinct actions -- and the book-then-move strategy depends on the second
+ * not being blocked by the first. A successful move gives its own lock back,
+ * so a later better time can be taken; the improvement bar is what bounds
+ * thrash. A booking or a swap keeps its lock while that pass is held.
  *
  * Every record here is also scoped to a booking date, and that is what the
  * ledger was missing. A lock said "this action is done" while the evidence that
@@ -898,11 +900,10 @@ export class AutoBookLedger {
    * refusing the call outright, or our own limiter never sending it,
    * establishes that nothing was booked, so there is nothing left to settle.
    *
-   * The attempt lock is deliberately *not* released. Autopilot keeps one action
-   * per attraction per session, which is what stops it thrashing a reservation
-   * while availability shifts; only NextLL wants the retry, and it has
-   * `releaseAttempt` for that. This resolves the doubt without giving back the
-   * action.
+   * The attempt lock is deliberately *not* released here. The caller schedules
+   * a paced retry and then gives the lock back with `releaseAttempt`. This
+   * resolves the doubt, and withdraws the lock from the shared copy, without
+   * itself deciding that the action may be taken again immediately.
    */
   resolveRejected(experienceId: string, kind: LockKind = 'book'): void {
     const key = this.key(kind, experienceId);
@@ -920,12 +921,11 @@ export class AutoBookLedger {
   /**
    * Forget one action lock, so the same action can be taken again.
    *
-   * Autopilot never does this: one booking and one move per attraction per
-   * session is what stops it thrashing a reservation while availability
-   * shifts. NextLL is the opposite case -- "keep moving it earlier" is its
-   * entire purpose, a person is watching it, and every move still has to clear
-   * the 30-minute improvement bar, so it converges on the earliest time
-   * available rather than oscillating.
+   * Used after a successful move, and after a rejected attempt whose retry
+   * wait has run out. A successful booking or swap does not come through
+   * here: that lock stays until plans show the new pass is gone. Every later
+   * move still has to clear the improvement bar, so the reservation converges
+   * on the earliest time available rather than oscillating.
    */
   releaseAttempt(experienceId: string, kind: LockKind): void {
     this.release(experienceId, kind, true);

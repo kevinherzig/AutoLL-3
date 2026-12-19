@@ -611,13 +611,19 @@ describe('skip tally persistence', () => {
   it('round-trips the counts and the newest skip', () => {
     saveSkipTally(WATCHLIST_KEY, {
       counts: { 'outside-window': 3, 'tier-hold': 1 },
-      last: { name: 'Big Thunder', reason: 'outside-window', at: at(9, 40) },
+      last: {
+        name: 'Big Thunder',
+        reason: 'not-an-improvement',
+        detail: '3:10 PM',
+        at: at(9, 40),
+      },
     });
     const { counts, last } = loadSkipTally(WATCHLIST_KEY);
     expect(counts).toEqual({ 'outside-window': 3, 'tier-hold': 1 });
     expect(last).toMatchObject({
       name: 'Big Thunder',
-      reason: 'outside-window',
+      reason: 'not-an-improvement',
+      detail: '3:10 PM',
     });
     expect(`${last?.at}`).toBe(`${at(9, 40)}`);
   });

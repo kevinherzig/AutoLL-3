@@ -173,7 +173,7 @@ export function rideRows({
       const logTime = +fromLog.at;
       const skipTime = +fromSkip.at;
       if (skipTime >= logTime) {
-        message = `Skipped: ${skipText(fromSkip.reason)}`;
+        message = `Skipped: ${skipText(fromSkip.reason, fromSkip.detail)}`;
         level = 'info';
         at = fromSkip.at;
       } else {
@@ -188,7 +188,7 @@ export function rideRows({
       level = described.level;
       at = fromLog.at;
     } else if (fromSkip) {
-      message = `Skipped: ${skipText(fromSkip.reason)}`;
+      message = `Skipped: ${skipText(fromSkip.reason, fromSkip.detail)}`;
       level = 'info';
       at = fromSkip.at;
     }

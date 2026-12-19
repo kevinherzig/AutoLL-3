@@ -1,7 +1,10 @@
 import { use, useState } from 'react';
 
 import { Experience } from '@/api/ll';
-import { MIN_IMPROVEMENT_MINUTES } from '@/autopilot/automodify';
+import {
+  MAX_IMPROVEMENT_MINUTES,
+  MIN_IMPROVEMENT_MINUTES,
+} from '@/autopilot/automodify';
 import { DISNEY_APP_URL, heldSinglePasses } from '@/autopilot/ill';
 import { WatchTarget, targetActs } from '@/autopilot/watchlist';
 import Button from '@/components/Button';
@@ -233,7 +236,7 @@ function IllSetup({
           <input
             type="number"
             min={1}
-            max={MIN_IMPROVEMENT_MINUTES}
+            max={MAX_IMPROVEMENT_MINUTES}
             step="1"
             inputMode="numeric"
             aria-label={`Minimum improvement for ${name}`}
@@ -250,7 +253,7 @@ function IllSetup({
             }}
           />
           <span className="text-xs">
-            Blank uses {MIN_IMPROVEMENT_MINUTES}. {MIN_IMPROVEMENT_MINUTES} is
+            Blank uses {MIN_IMPROVEMENT_MINUTES}. {MAX_IMPROVEMENT_MINUTES} is
             the most it will require.
           </span>
         </label>

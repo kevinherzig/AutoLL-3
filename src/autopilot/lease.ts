@@ -7,9 +7,10 @@ import { storageKey } from '@/storageNamespace';
  * Exclusive, expiring leases on one mutation's conflict set.
  *
  * Separate from the ledger's attempt locks, and the separation is the point.
- * An attempt lock answers "has this instance already done action K to
- * attraction X today" -- anti-thrash, session-scoped, shared as a union, and
- * never given back for a modify. A lease answers a different question: "is
+ * An attempt lock answers "is this action already in flight, or unresolved,
+ * for attraction X today" -- shared as a union, and given back after a
+ * successful modify so a later better time can be taken. A lease answers a
+ * different question: "is
  * anybody acting *right now* on an attraction or reservation this mutation
  * could affect?" Conflating the two is what made a foreground search defer to
  * a marker for something that finished at 9am, and then, once that was

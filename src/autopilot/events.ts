@@ -14,8 +14,9 @@ export const SKIP_TEXT: Record<string, string> = {
   'partial-party': 'not everyone in the party was eligible',
   'tier-hold': 'held the Tier 1 slot for a better attraction',
   'offer-outside-window': 'the offered time was outside the window',
-  'not-an-improvement': 'the time was not enough better to move for',
-  'offer-not-an-improvement': 'the offer came back not enough better',
+  'not-an-improvement': 'later or not enough earlier than current',
+  'offer-not-an-improvement':
+    'the offer came back later or not enough earlier than current',
   'ambiguous-existing-booking':
     'Disney did not identify which reservation for that attraction was changing',
   'no-eligible-guests': 'nobody was eligible',
@@ -50,7 +51,18 @@ export const SKIP_TEXT: Record<string, string> = {
     'a lock left by an older version of the app is still blocking it',
 };
 
-export const skipText = (reason: string) => SKIP_TEXT[reason] ?? reason;
+export const skipText = (reason: string, detail?: string) => {
+  const text = SKIP_TEXT[reason] ?? reason;
+  // The available or offered return, already formatted for the screen.
+  // Other skip details stay on the ride line, after an em dash.
+  if (
+    detail &&
+    (reason === 'not-an-improvement' || reason === 'offer-not-an-improvement')
+  ) {
+    return `${text} (${detail})`;
+  }
+  return text;
+};
 
 export type EventLevel = 'info' | 'warn' | 'error';
 
@@ -147,7 +159,7 @@ function skipEvent(skip: Skip): AutopilotEvent {
   return {
     at: skip.at,
     level: 'info',
-    text: `Skipped ${skip.name}: ${skipText(skip.reason)}`,
+    text: `Skipped ${skip.name}: ${skipText(skip.reason, skip.detail)}`,
   };
 }
 

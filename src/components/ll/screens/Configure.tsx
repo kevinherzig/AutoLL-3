@@ -388,7 +388,7 @@ export default function Configure({
                 <span className="font-semibold">Auto-move is on.</span> For
                 attractions marked above that you already hold a reservation
                 for, Autopilot will move it earlier when a better time appears
-                &mdash; but only if the gain is at least 30 minutes, and never
+                &mdash; but only if the gain is at least 10 minutes, and never
                 to a later time than you already have.
               </p>
             )}

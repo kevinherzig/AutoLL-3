@@ -19,7 +19,15 @@ import { WatchTarget, inWindow } from './watchlist';
  * already hold through a round trip. Trading a 7:10pm return for a 6:55pm one
  * is not worth that, so small improvements are ignored.
  */
-export const MIN_IMPROVEMENT_MINUTES = 30;
+export const MIN_IMPROVEMENT_MINUTES = 10;
+
+/**
+ * Highest bar a target may ask for.
+ *
+ * Separate from the default: a person who types 15, 20, or 30 is asking for
+ * that bar, and clamping those down to the default would ignore the field.
+ */
+export const MAX_IMPROVEMENT_MINUTES = 30;
 
 /**
  * The smallest gain a search the user named a time for will accept.
@@ -37,10 +45,10 @@ export const MIN_TARGETED_IMPROVEMENT_MINUTES = 1;
  *
  * A target may ask for a lower bar than the unattended default, because a
  * person standing in front of the screen asking for a particular slot is not
- * the case the 30-minute rule was written for. It may not ask for a *higher*
- * one, and it may not ask for zero or a negative -- clamped here rather than
- * at the storage boundary so that every caller is covered, including a
- * hand-edited watch list.
+ * the case the default rule was written for. It may ask for a higher bar
+ * than the default, up to `MAX_IMPROVEMENT_MINUTES`, and it may not ask for
+ * zero or a negative -- clamped here rather than at the storage boundary so
+ * that every caller is covered, including a hand-edited watch list.
  */
 export function improvementBar(target: {
   minImprovementMinutes?: number;
@@ -50,7 +58,7 @@ export function improvementBar(target: {
     return MIN_IMPROVEMENT_MINUTES;
   }
   return Math.min(
-    MIN_IMPROVEMENT_MINUTES,
+    MAX_IMPROVEMENT_MINUTES,
     Math.max(MIN_TARGETED_IMPROVEMENT_MINUTES, asked)
   );
 }
@@ -72,7 +80,7 @@ export type ModifySkipReason =
 
 export type ModifyOutcome =
   | { status: 'modified'; booking: LLMP; from: ParkTime; to: ParkTime }
-  | { status: 'skipped'; reason: ModifySkipReason }
+  | { status: 'skipped'; reason: ModifySkipReason; detail?: string }
   | {
       status: 'failed';
       error: string;
@@ -204,8 +212,8 @@ export function hasWindow(target: {
  *
  * A named window is a time the user asked for, so once the pass sits inside
  * it the bar is one minute, the same as a search that named a slot. Without
- * a window the unattended thirty minutes still applies. An explicit bar on
- * the target wins either way, still clamped by `improvementBar`.
+ * a window the unattended ten-minute default still applies. An explicit bar
+ * on the target wins either way, still clamped by `improvementBar`.
  */
 export function modifyBar(target: {
   after?: ParkTime;
@@ -525,10 +533,10 @@ export interface AutoModifyDeps {
  * re-checked for both the window and the improvement threshold before
  * anything is committed.
  *
- * Attempts share the booking ledger, so autopilot takes at most one action per
- * attraction per session. That prevents thrash -- repeatedly modifying the
- * same reservation as times shift around -- and keeps modifications inside the
- * same session cap as fresh bookings.
+ * Attempts share the booking ledger, so a move already in flight, or one
+ * whose outcome was never learned, is not sent again. A move Disney confirmed
+ * gives that lock back: Autopilot keeps moving the reservation earlier when a
+ * better time opens, and the improvement bar is what stops it thrashing.
  */
 export async function attemptAutoModify(
   target: WatchTarget,
@@ -556,7 +564,15 @@ export async function attemptAutoModify(
     ledger,
     minImprovementMinutes
   );
-  if (!allowed.ok) return { status: 'skipped', reason: allowed.reason };
+  if (!allowed.ok) {
+    return {
+      status: 'skipped',
+      reason: allowed.reason,
+      ...(allowed.reason === 'not-an-improvement'
+        ? { detail: formatTime(candidateTime) }
+        : {}),
+    };
+  }
   if (guests.eligible.length === 0) {
     return { status: 'skipped', reason: 'no-eligible-guests' };
   }
@@ -596,7 +612,11 @@ export async function attemptAutoModify(
     // Inside the window, never trade to a later time. Outside it, a later
     // time that lands in the window is the move that was asked for.
     if (!moveIsWanted(target, from, to, minImprovementMinutes)) {
-      return { status: 'skipped', reason: 'offer-not-an-improvement' };
+      return {
+        status: 'skipped',
+        reason: 'offer-not-an-improvement',
+        detail: formatTime(to),
+      };
     }
     // An earlier time that lands on top of dinner is not an improvement.
     if (clashes?.(to, offer.itinerary, allowed.existing)) {

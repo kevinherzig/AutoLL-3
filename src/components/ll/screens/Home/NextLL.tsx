@@ -388,7 +388,7 @@ export function NextLL({
       ...(lower ? { after: lower } : {}),
       ...(upper ? { before: upper } : {}),
       // Naming a time is the whole difference between this and an unattended
-      // watch. The 30-minute bar exists to stop Autopilot churning a
+      // watch. The default improvement bar exists to stop Autopilot churning a
       // reservation on its own; someone standing here asking for a slot has
       // already decided it is worth it, so any real gain counts. The bounds
       // above are what decide whether a time is wanted -- and `inWindow`

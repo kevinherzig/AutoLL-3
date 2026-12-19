@@ -1,10 +1,11 @@
 import { RequestNotSent } from '@/api/client';
 import { Booking, LLMP } from '@/api/itinerary';
 import { Guest, Guests, Offer, OfferError } from '@/api/ll';
-import { DateTime, ParkTime } from '@/datetime';
+import { DateTime, ParkTime, formatTime } from '@/datetime';
 
 import { AutoBookLedger } from './autobook';
 import {
+  MAX_IMPROVEMENT_MINUTES,
   MIN_IMPROVEMENT_MINUTES,
   MIN_TARGETED_IMPROVEMENT_MINUTES,
   attemptAutoModify,
@@ -301,7 +302,7 @@ describe('shouldModify()', () => {
     const result = shouldModify(
       target(),
       existingLL(at(19, 10)),
-      at(18, 55),
+      at(19, 5),
       ledger()
     );
     expect(result).toEqual({ ok: false, reason: 'not-an-improvement' });
@@ -373,6 +374,23 @@ describe('attemptAutoModify()', () => {
       to: at(11),
     });
     expect(d.ledger.bookedCount).toBe(1);
+  });
+
+  it('names the advertised time when the move is not enough earlier', async () => {
+    const d = deps();
+    const result = await attemptAutoModify(
+      target(),
+      experience,
+      existingLL(at(15)),
+      at(15, 10),
+      d
+    );
+    expect(result).toEqual({
+      status: 'skipped',
+      reason: 'not-an-improvement',
+      detail: '3:10 PM',
+    });
+    expect(d.createModifyOffer).not.toHaveBeenCalled();
   });
 
   it('spends no request when the guards refuse', async () => {
@@ -463,13 +481,14 @@ describe('attemptAutoModify()', () => {
     expect(result).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(21)),
     });
     expect(d.book).not.toHaveBeenCalled();
   });
 
   it('refuses an offer that only marginally improves', async () => {
     const d = deps({
-      createModifyOffer: jest.fn(async () => offerAt(at(18, 50))),
+      createModifyOffer: jest.fn(async () => offerAt(at(18, 55))),
     });
     const result = await attemptAutoModify(
       target(),
@@ -481,6 +500,7 @@ describe('attemptAutoModify()', () => {
     expect(result).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(18, 55)),
     });
   });
 
@@ -595,6 +615,7 @@ describe('attemptAutoModify()', () => {
     expect(result).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(19).add({ minutes: -justUnder })),
     });
   });
 });
@@ -602,10 +623,10 @@ describe('attemptAutoModify()', () => {
 /**
  * The bar a targeted search asks for.
  *
- * The 30-minute default exists to stop an unattended Autopilot churning a
+ * The 10-minute default exists to stop an unattended Autopilot churning a
  * reservation for a few minutes at a time. A search someone started by naming
- * a time is the opposite case, so the target may ask for a lower bar -- and
- * only a lower one.
+ * a time is the opposite case, so the target may ask for a lower bar. An
+ * explicit 15, 20, or 30 is kept: the default is not the ceiling.
  */
 describe('improvementBar()', () => {
   it('defaults to the unattended bar', () => {
@@ -620,6 +641,12 @@ describe('improvementBar()', () => {
     expect(improvementBar({ minImprovementMinutes: 1 })).toBe(1);
   });
 
+  it('honours an explicit bar above the default', () => {
+    expect(improvementBar({ minImprovementMinutes: 15 })).toBe(15);
+    expect(improvementBar({ minImprovementMinutes: 20 })).toBe(20);
+    expect(improvementBar({ minImprovementMinutes: 30 })).toBe(30);
+  });
+
   // A target must not be able to make a move free: a "move" to the same time
   // spends a modify to achieve nothing, and a negative bar would let the
   // engine trade down without the bounds having admitted the new time.
@@ -631,16 +658,14 @@ describe('improvementBar()', () => {
     }
   });
 
-  // Raising it is not a thing a target gets to do, so a hand-edited watch
-  // list cannot make Autopilot pickier than the rule it documents.
-  it('never goes above the unattended bar', () => {
+  it('never goes above the highest bar the field allows', () => {
     expect(improvementBar({ minImprovementMinutes: 90 })).toBe(
-      MIN_IMPROVEMENT_MINUTES
+      MAX_IMPROVEMENT_MINUTES
     );
   });
 
   // Neither infinity is a request; both are garbage, and garbage falls back
-  // to the strict default rather than to the permissive one.
+  // to the default rather than to the permissive one.
   it('falls back to the default for a non-finite ask', () => {
     for (const asked of [Infinity, -Infinity, NaN]) {
       expect(improvementBar({ minImprovementMinutes: asked })).toBe(
@@ -728,7 +753,7 @@ describe('a targeted modify', () => {
   const windowed = (rest: Partial<WatchTarget> = {}) =>
     target({ after: at(10, 45), before: at(11, 15), ...rest });
 
-  // The case the 30-minute bar refuses and a named target should not: holding
+  // The case the default bar refuses and a named target should not: holding
   // 11:20, asking for 11:00, a twenty-minute gain.
   it('accepts a gain under thirty minutes when the target named a time', () => {
     expect(
@@ -845,6 +870,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 
@@ -885,6 +911,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 
@@ -926,6 +953,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 
@@ -989,6 +1017,7 @@ describe('attemptAutoModify() against the offer itinerary', () => {
     expect(outcome).toEqual({
       status: 'skipped',
       reason: 'offer-not-an-improvement',
+      detail: formatTime(at(16, 40)),
     });
   });
 

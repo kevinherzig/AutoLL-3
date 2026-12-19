@@ -192,7 +192,7 @@ Tap a card to unfold it. Five chips:
 | Chip | What it does |
 |---|---|
 | **Auto-book** | Books it without asking, the moment a return time inside its window is offered |
-| **Auto-move** | For a pass you already hold, moves it earlier when a better time appears — but only for a gain of **30 minutes or more**, and never later |
+| **Auto-move** | For a pass you already hold, moves it earlier when a better time appears — but only for a gain of **10 minutes or more**, and never later |
 | **Book then move** | Takes the first time offered **even outside your window**, so you hold something, then works to move it in |
 | **Swap in** | When all three slots are full, gives up your lowest-ranked held pass to take this one |
 | **Pause** | Keeps it watched and alerting while nothing is booked or moved for it |
@@ -1183,7 +1183,7 @@ and sits at the idle pace.
 | Time Search and Change attraction | 200 checks with nothing to take, about 20 minutes; a check with no offer at all counts |
 | Change attraction | Up to 3 attractions, whichever opens first |
 | Warning beside start buttons | 30 minutes after Disney last pushed back |
-| Auto-move minimum gain | 30 minutes (1 minute for a NextLL target with a bound) |
+| Auto-move minimum gain | 10 minutes (1 minute for a NextLL target with a bound) |
 | Time Search minimum gain | 5 minutes |
 | Tier 1 hold horizon | 90 minutes |
 | Protected span around a plan | 40 min before; 60 after with no end time, 40 with one; 20 before a show ends |

@@ -317,7 +317,7 @@ describe('Today', () => {
           experienceId: DB,
           name: 'Tower of Terror',
           at: new ParkTime(13, 4),
-          message: 'Skipped: the time was not enough better to move for',
+          message: 'Skipped: later or not enough earlier than current',
           level: 'info',
           checks: 3,
         },
@@ -330,7 +330,7 @@ describe('Today', () => {
     expect(rows[0]).toHaveTextContent('Tower of Terror');
     expect(rows[1]).toHaveTextContent(llExperience(BZ).name);
     expect(rows[0]).toHaveTextContent(
-      'Skipped: the time was not enough better to move for'
+      'Skipped: later or not enough earlier than current'
     );
     expect(rows[0]).toHaveTextContent('3 checks');
     expect(rows[1]).toHaveTextContent('Waiting for first check');
@@ -338,7 +338,7 @@ describe('Today', () => {
     expect(screen.getByText(/Local timing/)).toBeVisible();
     expect(
       screen.queryByText(
-        /Skipped Tower of Terror: the time was not enough better to move for/
+        /Skipped Tower of Terror: later or not enough earlier than current/
       )
     ).not.toBeInTheDocument();
   });
