@@ -185,7 +185,13 @@ import ClientsContext from '@/contexts/ClientsContext';
 import ExperiencesContext from '@/contexts/ExperiencesContext';
 import ParkContext from '@/contexts/ParkContext';
 import PlansContext from '@/contexts/PlansContext';
-import { ParkTime, formatTime, modifyDate, parkDate } from '@/datetime';
+import {
+  DateTime,
+  ParkTime,
+  formatTime,
+  modifyDate,
+  parkDate,
+} from '@/datetime';
 import {
   loadSavedPartyIds,
   savedPartyScope,
@@ -231,19 +237,22 @@ export const PARK_DAY_CHECK_MS = 60_000;
 /**
  * How long a rejected action waits before it may be tried again.
  *
- * Only `repeatMoves` retries at all, and the wait is what makes retrying safe
- * rather than merely legal. A rejection changes none of the inputs to the
- * decision that produced it: the reservation did not move, plans are only
- * re-polled after a *success*, and the tipboard is served through a CDN that
- * may well hand back the same bytes. So the next tick would re-run the same
- * three requests against the same evidence, 600ms later, indefinitely -- and
- * `RateLimit(5)` is shared with the other provider and with the user's own
- * taps, where tripping it costs every call in the app a five-second cooldown
- * at the worst possible moment.
+ * The wait is what makes retrying safe rather than merely legal. A rejection
+ * changes none of the inputs to the decision that produced it: the reservation
+ * did not move, plans are only re-polled after a *success*, and the tipboard
+ * is served through a CDN that may well hand back the same bytes. So the next
+ * tick would re-run the same three requests against the same evidence, 600ms
+ * later, indefinitely -- and `RateLimit(5)` is shared with the other provider
+ * and with the user's own taps, where tripping it costs every call in the app
+ * a five-second cooldown at the worst possible moment.
  *
  * Twenty seconds is long enough that a stuck search costs a request every
  * thirty-odd ticks instead of every one, and short enough that a lost race
  * during a drop is retried while the drop is still running.
+ *
+ * Autopilot waits this out too. A lost race used to retire the attraction for
+ * the rest of the session, and every later check reported `already-attempted`
+ * even though Disney had refused the request and nothing was held.
  */
 export const RETRY_AFTER_MS = 20_000;
 
@@ -258,7 +267,6 @@ export default function AutopilotProvider({
   children,
   watchListKey = WATCHLIST_KEY,
   rapid = false,
-  repeatMoves = false,
   handStarted = false,
 }: {
   children: React.ReactNode;
@@ -270,7 +278,11 @@ export default function AutopilotProvider({
   watchListKey?: WatchListKey;
   /** Poll flat-out rather than pacing to the drop schedule. */
   rapid?: boolean;
-  /** Allow the same reservation to be moved more than once. */
+  /**
+   * Kept so NextLL can keep passing it. Autopilot and NextLL both move a
+   * held reservation again when a better time opens; the improvement bar is
+   * what stops that from thrashing.
+   */
   repeatMoves?: boolean;
   /**
    * A search a person started and is watching: NextLL. A 429 stops it and
@@ -357,6 +369,15 @@ export default function AutopilotProvider({
   // When each rejected action may be tried again, keyed `kind:experienceId`.
   // Session state like the ledger's own locks, and cleared with them.
   const retryAtRef = useRef(new Map<string, number>());
+  /**
+   * Return time Disney confirmed for a move, until Plans show it.
+   *
+   * The modify lock is given back as soon as the move lands, so a later
+   * better time can be taken. Plans can still show the old return for a
+   * poll or two. Judging the next move against that stale time would send
+   * the same modify again. Keyed by booking date and attraction.
+   */
+  const movedToRef = useRef(new Map<string, ParkTime>());
 
   const alertedRef = useRef<ReadonlySet<string>>(new Set());
   /** Single LL offers already logged this run, keyed by ride, time, and price. */
@@ -565,6 +586,7 @@ export default function AutopilotProvider({
       if (today === parkDayRef.current) return;
       parkDayRef.current = today;
       ledgerRef.current.startNewDay();
+      movedToRef.current.clear();
       setBookedCount(ledgerRef.current.bookedCount);
       setBookingLog(loadBookingLog());
       setSkipCounts({});
@@ -1083,8 +1105,22 @@ export default function AutopilotProvider({
       // party says whose to move, and `'several'` means it does not. Truthy,
       // so the book-then-move and tier-hold checks read it as held. See
       // `findPartyLL`.
-      const heldToday = (experienceId: string) =>
-        findPartyLL(currentPlans, experienceId, date, partyIds);
+      const heldToday = (experienceId: string) => {
+        const held = findPartyLL(currentPlans, experienceId, date, partyIds);
+        if (!held || held === 'several') return held;
+        const key = `${date}:${experienceId}`;
+        const moved = movedToRef.current.get(key);
+        if (!moved) return held;
+        // Plans have caught up with the move, or the pass was changed again.
+        if (+held.start.time <= +moved) {
+          movedToRef.current.delete(key);
+          return held;
+        }
+        // Still showing the time from before the move. The next decision has
+        // to use the time Disney already confirmed, or the same move goes out
+        // again on every tick until Plans catch up.
+        return { ...held, start: new DateTime(held.start.date, moved) };
+      };
       /**
        * Whether a search a person started has what it was asked for: every
        * target has a window, and the party holds a pass inside it. What
@@ -1530,16 +1566,15 @@ export default function AutopilotProvider({
             ledgerRef.current.releaseAttempt(experience.id, kind);
             return undefined;
           });
-        const blockedBy =
-          partyIds.length || existing ? attemptBlocker() : undefined;
-        if (blockedBy) {
-          bumpSkip(blockedBy, experience.name, experience.id);
-          continue;
-        }
         if (kind === 'modify' && !wantsModify) continue;
         if (kind === 'book' && !wantsBook) continue;
         // A held return outside the window is not "already better". Ask for
         // the earliest time that can land inside it, or say there isn't one.
+        // Asked before the attempt lock: a ride that is already held, with
+        // nothing better on offer, is not "a booking already in flight".
+        // Checking the lock first made every later poll of a ride Autopilot
+        // had already moved -- or had failed to move -- report
+        // `already-attempted`, which is the skip Kevin kept seeing.
         const modifyPlan =
           kind === 'modify' && existing
             ? planModify(target, existing.start.time, hit.returnTime)
@@ -1589,6 +1624,16 @@ export default function AutopilotProvider({
           clashes(candidateTime, undefined, existing)
         ) {
           bumpSkip('overlaps-plans', experience.name, experience.id);
+          continue;
+        }
+
+        // Only once there is an action worth taking. A lock still blocks a
+        // real book, move or swap -- including one whose outcome was never
+        // learned -- and a retry whose wait has run out is released here.
+        const blockedBy =
+          partyIds.length || existing ? attemptBlocker() : undefined;
+        if (blockedBy) {
+          bumpSkip(blockedBy, experience.name, experience.id);
           continue;
         }
 
@@ -2277,28 +2322,24 @@ export default function AutopilotProvider({
         ) {
           progressAtRef.current = Date.now();
         }
-        // Disney pushed back: no more attractions this check. Everything this
-        // one held has been let go above.
-        if (pushback) {
-          rideScanComplete = false;
-          break;
-        }
-
         // After every attempt, not only a successful one: a booking request
         // that errored is still held in doubt until plans settle it. Harmless
         // on a skip, where nothing moved and React bails out.
         setBookedCount(ledgerRef.current.bookedCount);
 
         // Both legs take their ledger lock before committing, so a failure
-        // leaves it held -- and `repeatMoves` gave it back only on success. One
-        // lost race therefore retired the attraction for the rest of the
-        // session while the screen went on saying it was still looking, which
-        // for a search whose entire promise is "keep trying" is the whole
-        // feature failing silently. Where the request provably changed nothing,
-        // schedule a retry rather than releasing on the spot: see
+        // leaves it held. One lost race therefore used to retire the
+        // attraction for the rest of the session while the screen went on
+        // saying it was still looking. Where the request provably changed
+        // nothing, schedule a retry rather than releasing on the spot: see
         // RETRY_AFTER_MS for why the wait is the part that makes it safe.
         //
-        // Autopilot keeps one action per attraction per session either way.
+        // A 403 or a 429 is the same kind of refusal: Disney turned the
+        // request away and nothing changed. `rejected` stays false for those
+        // so the poller can stop or wait, but the lock still has to come off
+        // the shared copy and be given a retry. This used to sit *after* the
+        // pushback break, so a 429 on the commit left the lock in place with
+        // no retry timer, and every later check said `already-attempted`.
         //
         // Gated on the lock existing, because "rejected" alone does not mean
         // one was taken. All three helpers take theirs *after* the offer round
@@ -2311,20 +2352,26 @@ export default function AutopilotProvider({
         // doubt-hold on a booking that may well exist. That inverts the rule
         // the ledger is built on -- mark before the request goes out, because a
         // timed-out request may have succeeded.
-        // A request that provably changed nothing must not leave its action lock
-        // in the shared store. Keeping it locally is Autopilot's anti-thrash
-        // rule; sharing it would make every other provider skip an action that
-        // is known not to have happened. For a booking this also clears the
-        // doubt-hold that charges the day's allowance.
+        //
+        // A request that provably changed nothing must not leave its action
+        // lock in the shared store. Sharing it would make every other provider
+        // skip an action that is known not to have happened. For a booking
+        // this also clears the doubt-hold that charges the day's allowance.
         //
         // Both asked on this tick's date. This is the tail of a tick that may
         // have been abandoned mid-request, so the ledger can already be on the
         // date a newer tick moved it to -- and a rejection belonging to the
         // 18th withdrawing the 19th's doubt-hold is how the 19th gets booked
         // twice.
-        if (
+        const refusedAtTheDoor =
           outcome.status === 'failed' &&
-          outcome.rejected &&
+          (outcome.httpStatus === REFUSED_STATUS ||
+            outcome.httpStatus === THROTTLED_STATUS);
+        const nothingLanded =
+          outcome.status === 'failed' &&
+          (!!outcome.rejected || refusedAtTheDoor);
+        if (
+          nothingLanded &&
           onBookingDate(() =>
             ledgerRef.current.hasAttempted(experience.id, kind)
           )
@@ -2332,20 +2379,17 @@ export default function AutopilotProvider({
           onBookingDate(() =>
             ledgerRef.current.resolveRejected(experience.id, kind)
           );
-        }
-
-        if (
-          repeatMoves &&
-          outcome.status === 'failed' &&
-          outcome.rejected &&
-          onBookingDate(() =>
-            ledgerRef.current.hasAttempted(experience.id, kind)
-          )
-        ) {
           retryAtRef.current.set(
             lockKey(date, kind, experience.id),
             Date.now() + RETRY_AFTER_MS
           );
+        }
+
+        // Disney pushed back: no more attractions this check. The lock above
+        // has already been settled, so a 429 cannot leave this ride stuck.
+        if (pushback) {
+          rideScanComplete = false;
+          break;
         }
 
         if (
@@ -2353,19 +2397,22 @@ export default function AutopilotProvider({
           outcome.status === 'modified' ||
           outcome.status === 'swapped'
         ) {
-          // Let a move be made again, where the product wants that. Autopilot
-          // does not: one move per attraction per session is what stops it
-          // thrashing a reservation as availability shifts. A hand-started
-          // search is the opposite -- "keep moving it earlier" is the whole
-          // request -- and each move still has to clear the 30-minute
-          // improvement bar, so it walks toward the earliest time rather than
-          // oscillating. Released only on success: a move that failed should not
-          // be retried all afternoon.
-          if (repeatMoves && outcome.status === 'modified') {
+          // A successful move gives the modify lock back, in the ledger and
+          // in the shared copy. The reservation is still held, so plans will
+          // not release that lock on their own: absence is what clears a
+          // lock, and a moved pass is still there. Leaving it set meant the
+          // next earlier time was skipped as `already-attempted` for the rest
+          // of the park day, including after a reload. Each later move still
+          // has to clear the improvement bar, so the reservation walks toward
+          // the earliest time rather than oscillating. A book or a swap keeps
+          // its lock while that new pass is held: releasing it would spend a
+          // second entitlement on the same attraction.
+          if (outcome.status === 'modified') {
             // This tick's date again: the move that succeeded was this date's.
             onBookingDate(() =>
               ledgerRef.current.releaseAttempt(experience.id, 'modify')
             );
+            movedToRef.current.set(`${date}:${experience.id}`, outcome.to);
           }
           // Publish the committed return time for any other instance to see.
           // Plans are refetched every tenth tick, so without this a second tab
@@ -2701,7 +2748,6 @@ export default function AutopilotProvider({
       logOutcome,
       bumpSkip,
       noteRide,
-      repeatMoves,
       handStarted,
       park,
     ]
@@ -2820,6 +2866,7 @@ export default function AutopilotProvider({
         // With the locks, not merely alongside them: a token outliving the
         // lock it was minted for is the orphan case guarded against above.
         retryAtRef.current.clear();
+        movedToRef.current.clear();
         cacheRef.current.clear();
         // Re-baseline: a run comparing against the previous run's plans would
         // clear the cache on its own first poll.

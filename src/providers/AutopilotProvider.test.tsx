@@ -414,6 +414,9 @@ function setupBooking({
   // the offer's own return, so an out-of-window offer stays out of the window.
   windowSlots = undefined as ParkTime[] | undefined,
 } = {}) {
+  let offeredHour = offerHour;
+  let offeredMinute = offerMinute;
+  let listed = experiences;
   const guests = jest.fn(async () => {
     if (guestsStatus !== undefined) {
       throw new RequestError({ ok: false, status: guestsStatus, data: {} });
@@ -442,7 +445,7 @@ function setupBooking({
         throw new RequestError({ ok: false, status: failure, data: {} });
       }
       return {
-        ...offerAt(offerHour, offerMinute, offerItinerary),
+        ...offerAt(offeredHour, offeredMinute, offerItinerary),
         guests: { eligible: guests, ineligible: [] },
       };
     }
@@ -491,19 +494,26 @@ function setupBooking({
     polled = next;
   };
   let plansCalls = 0;
+  // PlansProvider publishes each successful poll into context. Without that,
+  // a tick that does not itself poll plans keeps reading the snapshot from
+  // mount, and a reservation just moved still looks like the old time.
+  let publishPlans: (next: Booking[]) => void = () => undefined;
   const pollPlans = jest.fn(async () => {
     // What plans said when this poll was *asked*, not when it finally answers.
     // A held response that came back stale is the whole point of the delay.
     const answered = polled;
     const delay = plansDelays[plansCalls++];
     if (delay) await delay;
+    publishPlans(answered);
     return answered;
   });
   const pollExperiences = jest.fn(async () => {
     if (experiencesDelay) await experiencesDelay;
-    return experiences;
+    return listed;
   });
   function Tree({ date }: { date: string }) {
+    const [shownPlans, setShownPlans] = useState(plans);
+    publishPlans = setShownPlans;
     return (
       <BookingDateContext
         value={{ bookingDate: date, setBookingDate: () => {} }}
@@ -538,7 +548,7 @@ function setupBooking({
             >
               <PlansContext
                 value={{
-                  plans,
+                  plans: shownPlans,
                   refreshPlans: () => {},
                   pollPlans,
                   loaderElem: null,
@@ -570,6 +580,12 @@ function setupBooking({
     offerOptions,
     pollExperiences,
     setPolledPlans,
+    /** What the next tipboard poll and offer will advertise. */
+    setOffered: (hour: number, minute = 0) => {
+      offeredHour = hour;
+      offeredMinute = minute;
+      listed = [available(BZ, new ParkTime(hour, minute))];
+    },
     /** Move the app onto another booking date, as the LL tab's picker does. */
     setBookingDate: (date: string) => view.rerender(<Tree date={date} />),
     unmount: view.unmount,
@@ -3044,10 +3060,10 @@ describe('AutopilotProvider repeated moves', () => {
     expect(book).toHaveBeenCalledTimes(1);
   });
 
-  // Autopilot's rule is one action per attraction per session, which is what
-  // stops it thrashing a reservation as availability shifts. A rejection must
-  // not become a way around that.
-  it('leaves Autopilot at one move per attraction', async () => {
+  // A rejection changed nothing, so Autopilot tries the move again after the
+  // same wait NextLL uses. Leaving the lock set retired the ride for the rest
+  // of the session, and every later check said `already-attempted`.
+  it('lets Autopilot try a rejected move again after the wait', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
     const { book } = setupBooking({
       offerHour: 11,
@@ -3058,7 +3074,132 @@ describe('AutopilotProvider repeated moves', () => {
     await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
     expect(loadLocks()).not.toContain(`${TODAY}:modify:${BZ}`);
     await runTicks(WAITED);
+    expect(book.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  // The bug Kevin hit in the park: Autopilot moved a pass, kept the modify
+  // lock, and every later poll skipped the ride as already-attempted even
+  // when a still earlier time had opened.
+  it('moves a held pass again when a still earlier time opens', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book, setPolledPlans, setOffered } = setupBooking({
+      offerHour: 11,
+      plans: [heldAt(19)],
+      experiences: [available(BZ, new ParkTime(11))],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    await drainTick();
+    expect(loadLocks()).not.toContain(`${TODAY}:modify:${BZ}`);
+
+    // The moved pass is what plans show now, and a still earlier return opens.
+    setPolledPlans([heldAt(11)]);
+    setOffered(10);
+    await runTicks(PLANS_EVERY_N_TICKS + 2);
+    expect(book.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(loadLocks()).not.toContain(`${TODAY}:modify:${BZ}`);
+  });
+
+  // A reload adopts whatever the shared copy still names. A successful move
+  // must not leave its lock there, or the next mount skips the ride for the
+  // rest of the park day.
+  it('does not republish a modify lock after the move lands', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book } = setupBooking({
+      offerHour: 11,
+      plans: [heldAt(19)],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    await drainTick();
+    expect(loadLocks()).toEqual([]);
+  });
+
+  // A request that never came back may have moved the pass. That lock stays,
+  // and a later check must not send the move again.
+  it('keeps Autopilot from retrying a move whose answer never came back', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book } = setupBooking({
+      offerHour: 11,
+      plans: [heldAt(19)],
+      bookErrors: ['no-response'],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    await runTicks(WAITED);
     expect(book).toHaveBeenCalledTimes(1);
+    expect(loadLocks()).toContain(`${TODAY}:modify:${BZ}`);
+  });
+
+  // A 429 on the commit used to break out of the check before the lock was
+  // settled, so the ride stayed locked with no retry timer.
+  it('retries a booking Disney throttled, once the wait is over', async () => {
+    resetPushback();
+    saveWatchList([{ experienceId: BZ, autoBook: true }]);
+    const { book } = setupBooking({ bookErrors: [429] });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    expect(loadLocks()).not.toContain(`${TODAY}:book:${BZ}`);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(
+        THROTTLE_WAIT_FIRST_MS + RETRY_AFTER_MS
+      );
+    });
+    await runTicks(WAITED);
+    expect(book.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('AutopilotProvider held rides and already-attempted', () => {
+  beforeEach(() => setTime('09:00'));
+
+  function heldAt(hour: number): Booking {
+    return {
+      type: 'LL',
+      subtype: 'MP',
+      id: 'ent-1',
+      facilityId: BZ,
+      name: 'Held',
+      start: new DateTime(TODAY, new ParkTime(hour)),
+      end: new DateTime(TODAY, new ParkTime(hour + 1)),
+      modifiable: true,
+      guests: [],
+    } as unknown as Booking;
+  }
+
+  // The ride is held and the advertised time is not enough better to move
+  // for. A leftover modify lock used to hide that and report
+  // `already-attempted` on every poll.
+  it('says the time is not enough better, even when a modify lock is held', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    saveLocks(OTHER_TAB, [`${TODAY}:modify:${BZ}`]);
+    setupBooking({
+      offerHour: 10,
+      experiences: [available(BZ, new ParkTime(10, 45))],
+      plans: [heldAt(11)],
+    });
+    await enable();
+    await runTicks(3);
+    expect(screen.getByTestId('lastSkip')).toHaveTextContent(
+      new RegExp(`^${wdw.experience(BZ).name}: not-an-improvement$`)
+    );
+  });
+
+  // The lock still has to stop a move that would otherwise go out, including
+  // one another tab is in the middle of.
+  it('still skips a wanted move while another instance holds the lock', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    saveLocks(OTHER_TAB, [`${TODAY}:modify:${BZ}`]);
+    const { book } = setupBooking({
+      offerHour: 11,
+      plans: [heldAt(19)],
+    });
+    await enable();
+    await runTicks(3);
+    expect(book).not.toHaveBeenCalled();
+    expect(screen.getByTestId('lastSkip')).toHaveTextContent(
+      new RegExp(`^${wdw.experience(BZ).name}: already-attempted$`)
+    );
   });
 });
 
@@ -4692,18 +4833,24 @@ describe('AutopilotProvider across booking dates', () => {
   // attraction on every other date for the rest of the session.
   it('moves a reservation on a new date after moving one on the old', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
-    const { book, offerOptions, setBookingDate } = setupBooking({
-      offerHour: 11,
-      plans: [heldOn(TODAY, 19, 'ent-1'), heldOn(TOMORROW, 19, 'ent-2')],
-    });
+    const { book, offerOptions, setBookingDate, setPolledPlans } = setupBooking(
+      {
+        offerHour: 11,
+        plans: [heldOn(TODAY, 19, 'ent-1'), heldOn(TOMORROW, 19, 'ent-2')],
+      }
+    );
     await enable();
-    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    await drainTick();
+    expect(book).toHaveBeenCalledTimes(1);
     expect(offerOptions[0]).toEqual(
       expect.objectContaining({
         booking: expect.objectContaining({ id: 'ent-1' }),
       })
     );
     expect(offerOptions[0]).not.toHaveProperty('date');
+    // The move landed. Plans still showing 7pm would make 11am look like
+    // another improvement, and Autopilot now moves again when that happens.
+    setPolledPlans([heldOn(TODAY, 11, 'ent-1'), heldOn(TOMORROW, 19, 'ent-2')]);
 
     await act(async () => setBookingDate(TOMORROW));
     await runTicks(2);
@@ -4722,14 +4869,27 @@ describe('AutopilotProvider across booking dates', () => {
   // the lock sitting in the day's shared copy for every other instance to adopt.
   it('releases a move lock once the reservation is gone', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
-    const { book, pollPlans, setPolledPlans } = setupBooking({
+    const { book } = setupBooking({
       offerHour: 11,
       plans: [heldOn(TODAY, 19, 'ent-1')],
     });
     await enable();
     await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
-    // The next plans poll, which sees the moved pass.
-    await untilPlansPolls(pollPlans);
+    await drainTick();
+    // A confirmed move gives its lock back, so a later better time can be
+    // taken. The settle loop is what clears a lock whose move never answered.
+    expect(loadLocks()).toEqual([]);
+  });
+
+  it('releases an unanswered move lock once the reservation is gone', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book, pollPlans, setPolledPlans } = setupBooking({
+      offerHour: 11,
+      plans: [heldOn(TODAY, 19, 'ent-1')],
+      bookErrors: ['no-response'],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
     expect(loadLocks()).toEqual([`${TODAY}:modify:${BZ}`]);
 
     // Paused, so the only thing that can touch the lock from here is the
@@ -4737,8 +4897,9 @@ describe('AutopilotProvider across booking dates', () => {
     await act(async () => {
       screen.getByText('pause BZ').click();
     });
-    // Cancelled by hand. Two consecutive plans polls without it are what the
-    // release needs.
+    // The unanswered move may still have landed. Plans have to see the pass,
+    // and then see it gone twice, before the lock can be given back.
+    await untilPlansPolls(pollPlans);
     setPolledPlans([]);
     await untilPlansPolls(pollPlans, CONFIRM_ABSENT_POLLS);
     expect(loadLocks()).toEqual([]);
@@ -4751,17 +4912,28 @@ describe('AutopilotProvider across booking dates', () => {
   // attraction could not be moved.
   it('releases a move lock when the pass goes before a poll sees it', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
-    const { book, pollPlans, setPolledPlans } = setupBooking({
+    const { book } = setupBooking({
       offerHour: 11,
       plans: [heldOn(TODAY, 19, 'ent-1')],
     });
     await enable();
     await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
     await drainTick();
-    // The poll that found the pass, which ran before the lock existed, and the
-    // re-read after the move, which settles nothing. No poll has seen the pass
-    // since the lock was taken.
-    expect(pollPlans).toHaveBeenCalledTimes(2);
+    // The confirmed move already gave the lock back. A pass cancelled before
+    // the next plans poll does not need the settle loop to free the ride.
+    expect(loadLocks()).toEqual([]);
+  });
+
+  it('keeps an unanswered move lock when the pass was never seen held', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book, pollPlans, setPolledPlans } = setupBooking({
+      offerHour: 11,
+      plans: [heldOn(TODAY, 19, 'ent-1')],
+      bookErrors: ['no-response'],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    await drainTick();
     expect(loadLocks()).toEqual([`${TODAY}:modify:${BZ}`]);
 
     await act(async () => {
@@ -4769,7 +4941,9 @@ describe('AutopilotProvider across booking dates', () => {
     });
     setPolledPlans([]);
     await untilPlansPolls(pollPlans, CONFIRM_ABSENT_POLLS);
-    expect(loadLocks()).toEqual([]);
+    // An owned lock that was never seen held stays: absence cannot tell a
+    // failed move from an itinerary that has not caught up.
+    expect(loadLocks()).toEqual([`${TODAY}:modify:${BZ}`]);
   });
 
   // Absence counts only from a read that could have shown the pass. A pass the
@@ -4778,9 +4952,22 @@ describe('AutopilotProvider across booking dates', () => {
   // first move's outcome is still unknown.
   it('keeps a move lock while the reads missing the pass are incomplete', async () => {
     saveWatchList([{ experienceId: BZ, autoModify: true }]);
+    const { book } = setupBooking({
+      offerHour: 11,
+      plans: [heldOn(TODAY, 19, 'ent-1')],
+    });
+    await enable();
+    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
+    await drainTick();
+    expect(loadLocks()).toEqual([]);
+  });
+
+  it('keeps an unanswered move lock while the reads missing the pass are incomplete', async () => {
+    saveWatchList([{ experienceId: BZ, autoModify: true }]);
     const { book, pollPlans, setPolledPlans } = setupBooking({
       offerHour: 11,
       plans: [heldOn(TODAY, 19, 'ent-1')],
+      bookErrors: ['no-response'],
     });
     await enable();
     await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
@@ -4914,9 +5101,19 @@ describe('AutopilotProvider settling action locks', () => {
       throw new Error('no plans poll happened');
     };
     await enable();
-    await waitFor(() => expect(book).toHaveBeenCalledTimes(1));
-    // A poll that sees the reservation: what confirms the move's lock.
+    await drainTick();
+    expect(book).toHaveBeenCalledTimes(1);
+    // The move landed at 11. The re-read on that tick still saw 7pm, so pause
+    // until a plans poll publishes the new time. Otherwise the next ticks
+    // move it again, and the lost response below is meant for the rebooking.
+    await act(async () => {
+      screen.getByText('pause BZ').click();
+    });
+    setPolledPlans([heldBZAt(11)]);
     await untilNextPlansPoll();
+    await act(async () => {
+      screen.getByText('pause BZ').click();
+    });
 
     // Cancelled by hand. The next poll is the first that shows it gone, and
     // that same tick's action loop goes on to book -- sweep first, act second.

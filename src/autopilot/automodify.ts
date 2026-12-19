@@ -525,10 +525,10 @@ export interface AutoModifyDeps {
  * re-checked for both the window and the improvement threshold before
  * anything is committed.
  *
- * Attempts share the booking ledger, so autopilot takes at most one action per
- * attraction per session. That prevents thrash -- repeatedly modifying the
- * same reservation as times shift around -- and keeps modifications inside the
- * same session cap as fresh bookings.
+ * Attempts share the booking ledger, so a move already in flight, or one
+ * whose outcome was never learned, is not sent again. A move Disney confirmed
+ * gives that lock back: Autopilot keeps moving the reservation earlier when a
+ * better time opens, and the improvement bar is what stops it thrashing.
  */
 export async function attemptAutoModify(
   target: WatchTarget,
