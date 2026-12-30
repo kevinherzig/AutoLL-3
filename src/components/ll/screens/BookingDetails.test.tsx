@@ -126,9 +126,9 @@ describe('BookingDetails', () => {
 
   it('shows Multiple Experiences LL details', async () => {
     const { container } = renderComponent(multiExp);
-    expect(see('Your Lightning Lane').parentNode?.parentNode).toHaveClass(
-      DEFAULT_THEME.bg
-    );
+    expect(see('Your Lightning Lane').closest('.min-h-dvh')).toHaveStyle({
+      '--accent': DEFAULT_THEME.color,
+    });
     see('Multiple Experiences');
     see.time(multiExp.start.time);
     see('Park Close');
@@ -168,9 +168,9 @@ describe('BookingDetails', () => {
       choices: multiExp.choices?.filter(exp => exp.park === booking.park),
     });
     see('Multiple Experiences');
-    expect(see('Your Lightning Lane').parentNode?.parentNode).toHaveClass(
-      mk.theme.bg
-    );
+    expect(see('Your Lightning Lane').closest('.min-h-dvh')).toHaveStyle({
+      '--accent': mk.theme.color,
+    });
   });
 
   it('shows all-day experience redemption details', async () => {

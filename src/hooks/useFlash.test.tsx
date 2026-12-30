@@ -8,12 +8,12 @@ jest.useFakeTimers();
 describe('Flash', () => {
   it('shows alert message', () => {
     render(<Flash message="hi" type="alert" />);
-    expect(see('hi')).toHaveClass('bg-yellow-200');
+    expect(see('hi').closest('[role="alert"]')).toHaveClass('bg-yellow-200');
   });
 
   it('shows error message', () => {
     render(<Flash message="oops" type="error" />);
-    expect(see('oops')).toHaveClass('bg-red-200');
+    expect(see('oops').closest('[role="alert"]')).toHaveClass('bg-red-200');
   });
 
   it('renders null when no message', () => {
@@ -40,13 +40,23 @@ describe('useFlash()', () => {
     see.no('oops');
 
     click('Alert');
-    expect(see('hi')).toHaveClass('bg-yellow-200');
+    expect(see('hi').closest('[role="alert"]')).toHaveClass('bg-yellow-200');
 
     click('Error');
-    expect(see('oops')).toHaveClass('bg-red-200');
+    expect(see('oops').closest('[role="alert"]')).toHaveClass('bg-red-200');
     act(() => {
-      jest.runOnlyPendingTimers();
+      jest.advanceTimersByTime(3000);
     });
+    // An error stays until it is dismissed. An alert still fades.
+    expect(see('oops').closest('[role="alert"]')).toHaveClass('bg-red-200');
+    click('Dismiss');
     see.no('oops');
+
+    click('Alert');
+    expect(see('hi').closest('[role="alert"]')).toHaveClass('bg-yellow-200');
+    act(() => {
+      jest.advanceTimersByTime(3000);
+    });
+    see.no('hi');
   });
 });

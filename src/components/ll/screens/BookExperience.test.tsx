@@ -277,6 +277,16 @@ describe('BookExperience', () => {
     );
     await renderComponent();
     see('No Reservations Available');
+    see.no('Could not reach Disney');
+  });
+
+  it('tells a failed offer request apart from a sold-out ride', async () => {
+    ll.offer.mockRejectedValueOnce(
+      new RequestError({ ok: false, status: 0, data: {} })
+    );
+    await renderComponent();
+    see('Could not reach Disney');
+    see.no('No Reservations Available');
   });
 
   it('shows "No Eligible Guests" on OfferError with no eligible guests', async () => {

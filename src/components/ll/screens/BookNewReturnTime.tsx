@@ -109,7 +109,9 @@ export default function BookNewReturnTime({
       {unanswered ? (
         <UnansweredNotice action="change" />
       ) : (
-        <FloatingButton onClick={book}>Modify Lightning Lane</FloatingButton>
+        <FloatingButton onClick={book}>
+          Replace {offer.booking.name}
+        </FloatingButton>
       )}
     </Screen>
   );

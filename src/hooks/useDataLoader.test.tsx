@@ -93,7 +93,14 @@ async function clickFlash(button: string, flashMessage: string) {
   click(button);
   see.no('loaded');
   await loading();
-  await waitForElementToBeRemoved(see(flashMessage), { timeout: 4000 });
+  expect(see(flashMessage)).toBeInTheDocument();
+  const dismiss = screen.queryByRole('button', { name: 'Dismiss' });
+  if (dismiss) {
+    click('Dismiss');
+    see.no(flashMessage);
+  } else {
+    await waitForElementToBeRemoved(see(flashMessage), { timeout: 4000 });
+  }
 }
 
 describe('useDataLoader()', () => {

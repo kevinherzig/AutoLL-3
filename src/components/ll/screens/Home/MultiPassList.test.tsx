@@ -211,4 +211,11 @@ describe('MultiPassList', () => {
     expect(ll.experiences).toHaveBeenCalledTimes(2);
     expect(row).toBeInTheDocument();
   });
+
+  it('says how old the list is, with a refresh in thumb reach', async () => {
+    renderList();
+    await loading();
+    see('Updated just now');
+    see('Refresh');
+  });
 });

@@ -59,7 +59,7 @@ describe('BookNewReturnTime', () => {
     };
     act(() => onOfferChange(newOffer));
 
-    click('Modify Lightning Lane');
+    click('Replace Haunted Mansion');
     await loading();
     expect(ll.book).toHaveBeenCalledWith(
       newOffer,
@@ -85,10 +85,10 @@ describe('BookNewReturnTime', () => {
     ll.book.mockRejectedValueOnce(
       new RequestError({ ok: false, status: 0, data: {} })
     );
-    click('Modify Lightning Lane');
+    click('Replace Haunted Mansion');
     await loading();
     see('Disney did not answer.');
-    see.no('Modify Lightning Lane');
+    see.no('Replace Haunted Mansion');
     expect(refreshPlans).toHaveBeenCalled();
     expect(nav.goBack).not.toHaveBeenCalled();
   });
@@ -98,9 +98,9 @@ describe('BookNewReturnTime', () => {
     ll.book.mockRejectedValueOnce(
       new RequestError({ ok: false, status: 400, data: {} })
     );
-    click('Modify Lightning Lane');
+    click('Replace Haunted Mansion');
     await loading();
     see.no('Disney did not answer.');
-    see('Modify Lightning Lane');
+    see('Replace Haunted Mansion');
   });
 });

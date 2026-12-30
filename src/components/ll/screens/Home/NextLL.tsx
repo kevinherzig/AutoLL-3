@@ -1,4 +1,12 @@
-import { ReactNode, use, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactNode,
+  use,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { Booking, LLMP, isLLMP } from '@/api/itinerary';
 import { Experience } from '@/api/ll';
@@ -19,6 +27,7 @@ import {
   saveWatchList,
 } from '@/autopilot/watchlist';
 import Button from '@/components/Button';
+import Overlay from '@/components/Overlay';
 import Tab from '@/components/Tab';
 import { Time } from '@/components/Time';
 import ContextStrip from '@/components/ll/ContextStrip';
@@ -29,6 +38,7 @@ import BookingDateContext from '@/contexts/BookingDateContext';
 import ExperiencesContext from '@/contexts/ExperiencesContext';
 import PlansContext from '@/contexts/PlansContext';
 import PocketShieldContext from '@/contexts/PocketShieldContext';
+import TabsContext from '@/contexts/TabContext';
 import { formatTime, parkDate } from '@/datetime';
 import useSavedParty from '@/hooks/useSavedParty';
 import AutopilotProvider from '@/providers/AutopilotProvider';
@@ -303,6 +313,18 @@ export function NextLL({
   // Matched on the booking date it was aimed at, not merely the day it was
   // written: prebooking means those two routinely differ.
   const [pending, setPending] = useState(() => loadPendingSearch(bookingDate));
+  // Leaving the tab ends the search. While one runs, leaving asks first.
+  const { setLeaveGuard } = use(TabsContext);
+  const [leaving, setLeaving] = useState<() => void>();
+  const leaveTitleId = useId();
+  useEffect(() => {
+    if (!enabled || !setLeaveGuard) return;
+    setLeaveGuard((_to, leave) => {
+      setLeaving(() => leave);
+      return true;
+    });
+    return () => setLeaveGuard(undefined);
+  }, [enabled, setLeaveGuard]);
 
   // Multi Pass only, same as Autopilot: matching reads `flex`, and there is no
   // Single Pass booking flow to offer.
@@ -678,6 +700,37 @@ export function NextLL({
         skipCounts={skipCounts}
         lastSkip={lastSkip}
       />
+      {leaving && (
+        <Overlay>
+          <div
+            role="alertdialog"
+            aria-labelledby={leaveTitleId}
+            className="max-w-sm rounded-2xl bg-white p-4 text-black"
+          >
+            <h3 id={leaveTitleId} className="mt-0 font-semibold">
+              Leave NextLL?
+            </h3>
+            <p className="mt-2 mb-0">
+              Leaving stops the search for {chosen?.name ?? 'this attraction'}.
+              Today will offer to pick it up again.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button onClick={() => setLeaving(undefined)}>Stay</Button>
+              <Button
+                color="bg-red-700 text-white"
+                border="border border-transparent"
+                onClick={() => {
+                  const leave = leaving;
+                  setLeaving(undefined);
+                  leave();
+                }}
+              >
+                Leave
+              </Button>
+            </div>
+          </div>
+        </Overlay>
+      )}
     </Tab>
   );
 }

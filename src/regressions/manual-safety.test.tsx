@@ -22,7 +22,7 @@ test('manual Modify must not send while another engine owns its reservation', as
   const key = leaseKey(booking.facilityId, TODAY);
   expect(await acquire(key, 'running-engine')).toBe(true);
   renderResort(<BookNewReturnTime offer={modOffer} />);
-  click('Modify Lightning Lane');
+  click('Replace Haunted Mansion');
   await loading();
   expect(ll.book.mock.calls.length).toBe(0);
 });
@@ -36,6 +36,7 @@ test('manual Cancel must respect an unresolved mutation', async () => {
   renderResort(<CancelGuests booking={booking} onCancel={() => {}} />);
   click('Select All');
   click('Cancel Reservation');
+  click('Yes, cancel');
   await loading();
   expect(ll.cancelBooking.mock.calls.length).toBe(0);
 });
@@ -45,7 +46,7 @@ test('manual unknown Modify must leave durable quarantine', async () => {
     new RequestError({ ok: false, status: 0, data: null })
   );
   renderResort(<BookNewReturnTime offer={modOffer} />);
-  click('Modify Lightning Lane');
+  click('Replace Haunted Mansion');
   await loading();
   cleanup();
   expect(quarantinedAt(leaseKey(booking.facilityId, TODAY))).toBeDefined();
@@ -56,11 +57,11 @@ test('reopening a manual screen must not forget its unanswered Modify', async ()
     new RequestError({ ok: false, status: 0, data: null })
   );
   renderResort(<BookNewReturnTime offer={modOffer} />);
-  click('Modify Lightning Lane');
+  click('Replace Haunted Mansion');
   await loading();
   cleanup();
   renderResort(<BookNewReturnTime offer={modOffer} />);
-  click('Modify Lightning Lane');
+  click('Replace Haunted Mansion');
   await loading();
   expect(ll.book).toHaveBeenCalledTimes(1);
 });

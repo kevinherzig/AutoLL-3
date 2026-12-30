@@ -39,6 +39,13 @@ import PocketShieldContext from '@/contexts/PocketShieldContext';
 import TabsContext from '@/contexts/TabContext';
 import { parkDate, upcomingTimes } from '@/datetime';
 import { PARTY_IDS_KEY } from '@/hooks/useSavedParty';
+import {
+  CheckCircleIcon,
+  LinesIcon,
+  LockIcon,
+  PulseIcon,
+  SlidersIcon,
+} from '@/icons/LineIcons';
 import kvdb from '@/kvdb';
 import { loadSavedPartyIds } from '@/savedParty';
 import { PLAN_CHECK_REVIEW_KEY, WINDOWS_REVIEW_KEY } from '@/storageNamespace';
@@ -278,38 +285,12 @@ export default function Today({ ref }: HomeTabProps) {
       subhead={<ContextStrip />}
       ref={ref}
     >
-      <div className="mt-3">
+      <section className="mt-3 rounded-2xl border border-gray-300 bg-white p-3.5">
         {freshness !== undefined && (
-          <p className="mb-2 text-xs text-gray-600">
+          <p className="mt-0 mb-2 text-xs text-gray-600">
             Plans and LL availability are current as of{' '}
             {freshness === 0 ? 'just now' : `${freshness} min ago`}.
           </p>
-        )}
-        <Button
-          type="full"
-          onClick={() => setEnabled(!enabled)}
-          color={enabled ? 'bg-red-700 text-white' : undefined}
-        >
-          {enabled ? 'Turn off autopilot' : 'Turn on autopilot'}
-        </Button>
-        {!enabled && <PushbackWarning />}
-        {/* Its own full-width row rather than a chip among the navigation
-            buttons below. Those four all go somewhere and come back; this one
-            changes what the screen will accept, which is a different kind of
-            action and reads as one at this size. Offered only while the engine
-            is running, because that is the only time the wake lock holds the
-            screen on and the glass stays live in a pocket -- which a stopped
-            run is not, though it is still switched on. */}
-        {enabled && status.mode !== 'stopped' && (
-          <div className="mt-2">
-            <Button
-              type="full"
-              color="bg-black text-white"
-              onClick={() => setShielded(true)}
-            >
-              Pocket it
-            </Button>
-          </div>
         )}
         {enabled && rides.length > 0 ? (
           <RideStatusList rows={rides} />
@@ -317,19 +298,62 @@ export default function Today({ ref }: HomeTabProps) {
           <LatestEvent event={activity} />
         )}
         <AutopilotStatus status={status} onRestart={restart} />
-      </div>
+      </section>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="small" onClick={() => goTo(<Configure />)}>
+      {/* Pocket it sits beside the switch: once running, it is the tap made
+          most, and it is offered only while the wake lock holds the screen. */}
+      <div className="mt-3 flex gap-2">
+        {enabled && status.mode !== 'stopped' && (
+          <Button
+            type="full"
+            className="flex-1"
+            color="bg-ink text-white"
+            onClick={() => setShielded(true)}
+          >
+            <LockIcon className="mr-2 size-4.5" />
+            Pocket it
+          </Button>
+        )}
+        <Button
+          type="full"
+          className={
+            enabled && status.mode !== 'stopped' ? 'w-auto! shrink-0' : ''
+          }
+          onClick={() => setEnabled(!enabled)}
+          color={enabled ? 'bg-red-700 text-white' : 'bg-green-700 text-white'}
+        >
+          {enabled ? 'Turn off autopilot' : 'Turn on autopilot'}
+        </Button>
+      </div>
+      {!enabled && <PushbackWarning />}
+
+      <div className="mt-3 grid grid-cols-4 gap-2">
+        <Button
+          className="h-18 flex-col gap-1.5 px-1! text-xs"
+          onClick={() => goTo(<Configure />)}
+        >
+          <SlidersIcon />
           Configure
         </Button>
-        <Button type="small" onClick={openPlanCheck}>
+        <Button
+          className="h-18 flex-col gap-1.5 px-1! text-xs"
+          onClick={openPlanCheck}
+        >
+          <CheckCircleIcon />
           Plan check
         </Button>
-        <Button type="small" onClick={() => goTo(<Timeline />)}>
+        <Button
+          className="h-18 flex-col gap-1.5 px-1! text-xs"
+          onClick={() => goTo(<Timeline />)}
+        >
+          <LinesIcon />
           Timeline
         </Button>
-        <Button type="small" onClick={() => goTo(<Activity />)}>
+        <Button
+          className="h-18 flex-col gap-1.5 px-1! text-xs"
+          onClick={() => goTo(<Activity />)}
+        >
+          <PulseIcon />
           Activity
         </Button>
       </div>

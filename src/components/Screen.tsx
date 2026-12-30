@@ -29,9 +29,15 @@ export default function Screen({
 }: ScreenProps) {
   theme ??= use(ThemeContext);
 
+  // The park colour reaches the accent utilities. The page itself still
+  // scrolls, and the tab bar stays fixed, so Safari can collapse its toolbar.
+  const accent = theme.color
+    ? ({ '--accent': theme.color } as React.CSSProperties)
+    : undefined;
+
   return (
     <ThemeContext value={theme}>
-      <div className="min-h-dvh">
+      <div className="min-h-dvh bg-paper" style={accent}>
         <HeaderBar title={title} buttons={buttons} subhead={subhead} />
         <div
           ref={ref}
@@ -42,9 +48,7 @@ export default function Screen({
           {children}
         </div>
         {footer && (
-          <div
-            className={`fixed inset-x-0 bottom-0 z-30 ${theme.bg} pb-[env(safe-area-inset-bottom)] text-white font-semibold`}
-          >
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-gray-300 bg-white pb-[env(safe-area-inset-bottom)] font-semibold text-gray-600">
             {footer}
           </div>
         )}

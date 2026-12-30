@@ -90,7 +90,7 @@ function setup({
 
 const tapCheck = async () => {
   await act(async () => {
-    screen.getByText('Check current party').click();
+    screen.getByText('Test connection').click();
   });
 };
 

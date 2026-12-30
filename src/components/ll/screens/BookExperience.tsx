@@ -8,6 +8,7 @@ import {
   bookingMutation,
   cancellationMutation,
 } from '@/autopilot/manualMutation';
+import Button from '@/components/Button';
 import FloatingButton from '@/components/FloatingButton';
 import LandLine from '@/components/LandLine';
 import Screen from '@/components/Screen';
@@ -38,6 +39,7 @@ import NoEligibleGuests from './BookExperience/NoEligibleGuests';
 import NoGuestsFound from './BookExperience/NoGuestsFound';
 import NoReservationsAvailable from './BookExperience/NoReservationsAvailable';
 import OfferDetails from './BookExperience/OfferDetails';
+import WatchWithAutopilot from './BookExperience/WatchWithAutopilot';
 import BookingDetails from './BookingDetails';
 import RefreshButton from './RefreshButton';
 
@@ -83,6 +85,9 @@ export default function BookExperience({
     setParty(undefined);
     setOffer(undefined);
   }, [unanswered]);
+  // No offer because the request failed, rather than because Disney had no
+  // slots. The two used to share "No Reservations Available".
+  const [offerFailed, setOfferFailed] = useState(false);
 
   useEffect(() => {
     if (!isActiveScreen) return;
@@ -212,6 +217,7 @@ export default function BookExperience({
 
       loadData(
         async () => {
+          setOfferFailed(false);
           try {
             const newOffer = await ll.offer(
               experience,
@@ -237,6 +243,11 @@ export default function BookExperience({
           } catch (error) {
             setOffer(offer => offer ?? null);
             if (error instanceof OfferError) return updateParty(error);
+            // 410 is Disney saying no slots; anything else is not an answer
+            // about availability at all.
+            const status = (error as { response?: { status?: number } })
+              ?.response?.status;
+            if (status !== 410) setOfferFailed(true);
             throw error;
           }
         },
@@ -348,20 +359,56 @@ export default function BookExperience({
             <NoEligibleGuests />
           ) : !party || offer === undefined ? (
             <div />
+          ) : offer === null && offerFailed ? (
+            <div role="status" className="mt-4">
+              <h3 className="font-bold">Could not reach Disney</h3>
+              <p>
+                The request for an offer did not get an answer, so this says
+                nothing about whether a Lightning Lane is available.
+              </p>
+              <Button type="small" onClick={() => refreshOffer()}>
+                Try again
+              </Button>
+            </div>
           ) : offer === null ? (
-            <NoReservationsAvailable />
+            <>
+              <NoReservationsAvailable />
+              {!!experience.flex && !rebooking.current && (
+                <WatchWithAutopilot experienceId={experience.id} soldOut />
+              )}
+            </>
           ) : (
             <>
               <OfferDetails offer={offer} onOfferChange={setOffer} />
               <MutationProtection mutation={bookingMutation(offer)} />
+              {rebooking.current && !unanswered && (
+                <p className="mt-4 mb-0 rounded-xl bg-amber-100 p-2 text-sm font-semibold text-amber-900">
+                  This replaces your {rebooking.current.name}
+                  {rebooking.current.start?.time && (
+                    <>
+                      {' '}
+                      at <Time time={rebooking.current.start.time} />
+                    </>
+                  )}
+                  , given up only once the new one is secured.
+                </p>
+              )}
+              {!!experience.flex && !rebooking.current && !unanswered && (
+                <WatchWithAutopilot
+                  experienceId={experience.id}
+                  soldOut={false}
+                />
+              )}
               {unanswered ? (
                 <UnansweredNotice
                   action={rebooking.current ? 'change' : 'booking'}
                 />
               ) : (
-                <FloatingButton onClick={book}>{`${
-                  rebooking.current ? 'Modify' : 'Book'
-                } Lightning Lane`}</FloatingButton>
+                <FloatingButton onClick={book}>
+                  {rebooking.current
+                    ? `Replace ${rebooking.current.name}`
+                    : 'Book Lightning Lane'}
+                </FloatingButton>
               )}
             </>
           )}

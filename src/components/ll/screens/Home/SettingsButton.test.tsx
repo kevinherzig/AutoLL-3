@@ -1,4 +1,4 @@
-import { AUTH_PERSISTENCE_KEY } from '@/api/auth';
+import { AUTH_PERSISTENCE_KEY, authStore } from '@/api/auth';
 import { APP_NAME, BUILD_REV } from '@/appIdentity';
 import { recordBackup } from '@/autopilot/backup';
 import kvdb from '@/kvdb';
@@ -153,5 +153,24 @@ describe('describeSession()', () => {
 
   it('says so plainly with no sign-in at all', () => {
     expect(describeSession('missing', undefined)).toBe('Not signed in');
+  });
+
+  it('asks before logging out', () => {
+    jest.useFakeTimers();
+    const remove = jest
+      .spyOn(authStore, 'deleteData')
+      .mockImplementation(() => {});
+    render(<SettingsButton />);
+    fireEvent.click(screen.getByTitle('Settings Menu'));
+    fireEvent.click(screen.getByText('Log Out'));
+    act(() => jest.runAllTimers());
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+      'Log out of Disney?'
+    );
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Stay signed in'));
+    expect(remove).not.toHaveBeenCalled();
+    remove.mockRestore();
+    jest.useRealTimers();
   });
 });

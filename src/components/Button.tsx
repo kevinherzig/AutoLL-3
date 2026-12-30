@@ -1,12 +1,25 @@
 import { use } from 'react';
 
 import NavContext, { NavError } from '@/contexts/NavContext';
-import ThemeContext from '@/contexts/ThemeContext';
 
 const TYPES = {
-  normal: 'py-0.75',
-  small: 'py-1.25 text-xs uppercase tracking-wide',
-  full: 'w-full py-2.75',
+  normal: 'min-h-10 px-3 py-1.5 rounded-xl font-semibold',
+  // 32 px to see, 44 px to tap: the after-element reaches into the gap.
+  small:
+    'relative min-h-8 px-3 py-1 rounded-full text-[13px] font-semibold after:absolute after:inset-x-0 after:-inset-y-[7px]',
+  full: 'w-full min-h-13 px-4 py-3 rounded-2xl text-[17px] font-bold',
+};
+
+const COLORS = {
+  normal: 'bg-white text-ink',
+  small: 'bg-white text-ink',
+  full: 'bg-ink text-white',
+};
+
+const BORDERS = {
+  normal: 'border border-gray-300',
+  small: 'border border-gray-300',
+  full: 'border border-transparent',
 };
 
 export default function Button<P>(
@@ -20,7 +33,8 @@ export default function Button<P>(
 ) {
   const { goBack } = use(NavContext);
   const { type, back, onClick, className, color, border, ...attrs } = props;
-  const cls = `${TYPES[type || 'normal']} ${className || ''} ${color ?? `${use(ThemeContext).bg} text-white`} ${border ?? 'border border-black/20 rounded-lg'}`;
+  const kind = type || 'normal';
+  const cls = `${TYPES[kind]} ${className || ''} ${color ?? COLORS[kind]} ${border ?? BORDERS[kind]}`;
   return (
     <button
       type="button"

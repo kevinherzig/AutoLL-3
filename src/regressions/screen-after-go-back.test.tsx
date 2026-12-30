@@ -131,9 +131,9 @@ describe('a screen opened straight after going back', () => {
     await loading();
     click(see.time(times[1]![1]));
     await waitFor(() =>
-      expect(screen.getByText('Modify Lightning Lane')).toBeVisible()
+      expect(screen.getByText('Replace Haunted Mansion')).toBeVisible()
     );
-    click('Modify Lightning Lane');
+    click('Replace Haunted Mansion');
     await waitFor(() => expect(ll.book).toHaveBeenCalledTimes(1));
     expect(ll.book).toHaveBeenCalledWith(
       newOffer,

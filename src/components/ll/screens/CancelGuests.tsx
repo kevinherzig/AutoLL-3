@@ -1,15 +1,18 @@
-import { use, useState } from 'react';
+import { use, useId, useState } from 'react';
 
 import { DasBooking, LightningLane } from '@/api/itinerary';
 import { outcomeIsUnknown } from '@/autopilot/autobook';
 import { cancellationMutation } from '@/autopilot/manualMutation';
+import Button from '@/components/Button';
 import FloatingButton from '@/components/FloatingButton';
 import GuestList from '@/components/GuestList';
 import LandLine from '@/components/LandLine';
+import Overlay from '@/components/Overlay';
 import Screen from '@/components/Screen';
 import ClientsContext from '@/contexts/ClientsContext';
 import NavContext from '@/contexts/NavContext';
 import PlansContext from '@/contexts/PlansContext';
+import { formatTime } from '@/datetime';
 import useDataLoader from '@/hooks/useDataLoader';
 import useManualMutation from '@/hooks/useManualMutation';
 import { useUnanswered } from '@/hooks/useMutationDoubts';
@@ -39,6 +42,9 @@ export default function CancelGuests<B extends LightningLane | DasBooking>({
     cancellationMutation(booking)
   );
   const mutate = useManualMutation();
+  // A cancel cannot be taken back, so the bottom button asks first.
+  const [confirming, setConfirming] = useState(false);
+  const confirmTitleId = useId();
 
   const { name, park, guests } = booking;
   const cancelingNone = guestsToCancel.size === 0;
@@ -132,10 +138,45 @@ export default function CancelGuests<B extends LightningLane | DasBooking>({
       <MutationProtection mutation={cancellationMutation(booking)} />
       <FloatingButton
         disabled={cancelingNone || unanswered}
-        onClick={cancelBooking}
+        onClick={() => setConfirming(true)}
       >
         {'Cancel ' + (cancelingAll ? 'Reservation' : 'Guests')}
       </FloatingButton>
+      {confirming && (
+        <Overlay>
+          <div
+            role="alertdialog"
+            aria-labelledby={confirmTitleId}
+            className="max-w-sm rounded-2xl bg-white p-5 text-black"
+          >
+            <h3 id={confirmTitleId} className="mt-0 font-semibold">
+              {cancelingAll
+                ? `Cancel ${name}?`
+                : `Cancel ${guestsToCancel.size} of ${guests.length} guests?`}
+            </h3>
+            <p className="mt-2 mb-0">
+              {booking.start.time
+                ? `${name} at ${formatTime(booking.start.time)}, for `
+                : `${name}, for `}
+              {[...guestsToCancel].map(g => g.name).join(', ')}. This cannot be
+              undone, and the time may not come back.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <Button onClick={() => setConfirming(false)}>Keep it</Button>
+              <Button
+                color="bg-red-700 text-white"
+                border="border border-transparent"
+                onClick={() => {
+                  setConfirming(false);
+                  void cancelBooking();
+                }}
+              >
+                Yes, cancel
+              </Button>
+            </div>
+          </div>
+        </Overlay>
+      )}
 
       {loaderElem}
     </Screen>

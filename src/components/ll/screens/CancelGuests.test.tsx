@@ -26,6 +26,7 @@ describe('CancelGuests', () => {
     renderComponent();
     click('Select All');
     click('Cancel Reservation');
+    click('Yes, cancel');
     await loading();
     expect(ll.cancelBooking).toHaveBeenLastCalledWith(
       guests,
@@ -39,6 +40,7 @@ describe('CancelGuests', () => {
     click(mickey.name);
     click(pluto.name);
     click('Cancel Guests');
+    click('Yes, cancel');
     await loading();
     expect(ll.cancelBooking).toHaveBeenLastCalledWith(
       [guests[0], guests[2]],
@@ -54,6 +56,7 @@ describe('CancelGuests', () => {
     );
     click('Select All');
     click('Cancel Reservation');
+    click('Yes, cancel');
     await loading();
     see(
       'Disney did not return a definite result. Check Plans and resolve the protected change before trying again.'
@@ -69,6 +72,7 @@ describe('CancelGuests', () => {
     );
     click('Select All');
     click('Cancel Reservation');
+    click('Yes, cancel');
     await loading();
     expect(onCancel).not.toHaveBeenCalled();
     expect(nav.goBack).not.toHaveBeenCalled();
@@ -82,6 +86,7 @@ describe('CancelGuests', () => {
     );
     click('Select All');
     click('Cancel Reservation');
+    click('Yes, cancel');
     await loading();
     see('Disney did not answer.');
     expect(see('Cancel Reservation')).toBeDisabled();

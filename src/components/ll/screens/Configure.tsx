@@ -30,7 +30,9 @@ export const UNDO_MS = 8000;
 export default function Configure({
   focus,
 }: {
-  focus?: { kind: 'target'; experienceId: string } | { kind: 'setting' };
+  focus?:
+    | { kind: 'target'; experienceId: string; added?: boolean }
+    | { kind: 'setting' };
 } = {}) {
   const {
     targets,
