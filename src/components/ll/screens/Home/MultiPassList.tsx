@@ -15,7 +15,6 @@ import NavContext from '@/contexts/NavContext';
 import ParkContext from '@/contexts/ParkContext';
 import PlansContext from '@/contexts/PlansContext';
 import ResortContext from '@/contexts/ResortContext';
-import ThemeContext from '@/contexts/ThemeContext';
 import { DateTime, parkDate, upcomingTimes } from '@/datetime';
 import useSavedParty from '@/hooks/useSavedParty';
 import CheckmarkIcon from '@/icons/CheckmarkIcon';
@@ -82,7 +81,6 @@ export default function MultiPassList({ ref }: HomeTabProps) {
       buttons={
         <>
           {ll.rules.prebook && <BookingDateSelect />}
-          {sortSelect()}
           <ParkSelect />
           <AutopilotButton />
           <RefreshButton name="Experiences" onClick={refreshExperiences} />
@@ -103,6 +101,11 @@ export default function MultiPassList({ ref }: HomeTabProps) {
       }
       ref={ref}
     >
+      {experiences.length > 0 && (
+        <div className="mt-3 flex items-center justify-end gap-2 text-sm text-gray-600">
+          Sort by {sortSelect()}
+        </div>
+      )}
       <Experiences experiences={experiences} park={park} sorter={sorter} />
       {loaderElem}
     </Tab>
@@ -150,7 +153,6 @@ const Experiences = memo(function Experiences({
 }) {
   const { ll } = use(ClientsContext);
   const { goTo } = use(NavContext);
-  const theme = use(ThemeContext);
   const resort = use(ResortContext);
   const { plans } = use(PlansContext);
   const { bookingDate } = use(BookingDateContext);
@@ -351,9 +353,7 @@ const Experiences = memo(function Experiences({
       {tierGroups
         ? [...tierGroups].map(([tier, exps]) => (
             <div key={tier ?? 'none'}>
-              <div
-                className={`-mx-3 px-3 py-1 text-sm uppercase text-center font-semibold ${theme.bg} text-white`}
-              >
+              <div className="mt-4 mb-2 px-1 text-[13px] font-bold tracking-wide text-gray-600 uppercase">
                 {tier !== undefined ? `Tier ${tier}` : 'Other'}
               </div>
               {experienceList(exps, `tier-${tier ?? 'none'}`)}
@@ -362,9 +362,7 @@ const Experiences = memo(function Experiences({
         : experienceList(unexperienced, 'unexperienced')}
       {experienced.length > 0 && (
         <>
-          <h2
-            className={`-mx-3 px-3 py-1 text-sm uppercase text-center ${theme.bg} text-white`}
-          >
+          <h2 className="mt-5 mb-2 px-1 text-[13px] font-bold tracking-wide text-gray-600 uppercase">
             Experienced or Expired
           </h2>
           {experienceList(experienced, 'experienced')}

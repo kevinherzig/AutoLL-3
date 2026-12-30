@@ -9,6 +9,15 @@ import { Time } from '@/components/Time';
 
 export const AUTOPILOT = 'Autopilot';
 
+const PILL: Record<PollerStatus['mode'], string> = {
+  off: 'bg-gray-100 text-gray-700',
+  idle: 'bg-green-100 text-green-700',
+  approach: 'bg-green-100 text-green-700',
+  burst: 'bg-green-100 text-green-700',
+  waiting: 'bg-amber-100 text-amber-800',
+  stopped: 'bg-red-100 text-red-700',
+};
+
 /**
  * What the poller is doing and what is in its way: mode, next drop, timing,
  * backoff, a wait Disney asked for, a stopped run and why.
@@ -22,24 +31,44 @@ export default function AutopilotStatus({
   onRestart: () => void;
 }) {
   return (
-    <div className="mt-2 space-y-0.5 text-sm leading-tight">
-      <div className="leading-tight">
-        <span className="font-semibold">Status:</span> {modeText(status)}
+    <div className="text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span
+          className={`inline-flex min-h-7.5 items-center gap-2 rounded-full px-3 py-1 font-bold ${PILL[status.mode]}`}
+        >
+          <span
+            aria-hidden
+            className="size-2 shrink-0 rounded-full bg-current"
+          />
+          <span className="sr-only">Status:</span> {modeText(status)}
+        </span>
         {status.polls > 0 && (
-          <span className="text-gray-500"> ({status.polls} checks)</span>
+          <span className="text-[13px] text-gray-500">
+            {' '}
+            ({status.polls} checks)
+          </span>
         )}
       </div>
       {status.target && (
-        <div className="leading-tight">
-          <span className="font-semibold">Next drop:</span>{' '}
-          <Time time={status.target} />
-          {typeof status.secondsToTarget === 'number' &&
-            status.secondsToTarget > 0 && (
-              <span className="text-gray-500">
-                {' '}
-                (in {Math.round(status.secondsToTarget / 60)} min)
-              </span>
-            )}
+        <div className="mt-3">
+          <span className="block text-[13px] font-bold tracking-wide text-gray-600 uppercase">
+            Checking hard at:
+          </span>{' '}
+          <div className="flex items-baseline gap-2">
+            <Time
+              time={status.target}
+              className="font-display text-5xl leading-tight font-bold tracking-tight [&_span_span]:text-lg"
+            />
+            {typeof status.secondsToTarget === 'number' &&
+              status.secondsToTarget > 0 && (
+                <span className="ml-auto text-base font-bold text-green-700">
+                  {' '}
+                  {status.secondsToTarget < 60
+                    ? '(in under a minute)'
+                    : `(in ${Math.round(status.secondsToTarget / 60)} min)`}
+                </span>
+              )}
+          </div>
         </div>
       )}
       {/* Only while it is running: stopped or off, these are facts about
@@ -50,13 +79,13 @@ export default function AutopilotStatus({
         status.mode !== 'stopped' &&
         status.mode !== 'waiting' &&
         status.lastCycleMs !== undefined && (
-          <div className="leading-tight text-gray-500">
+          <div className="mt-2 text-[13px] text-gray-500">
             <span className="font-semibold">Local timing:</span> last cycle{' '}
             {status.lastCycleMs} ms, average {status.averageCycleMs} ms
           </div>
         )}
       {status.refillWindow && !status.target && (
-        <div className="leading-tight">
+        <div className="mt-2">
           <span className="font-semibold">Refill window:</span>{' '}
           <Time time={status.refillWindow.start} />
           &ndash;
@@ -67,7 +96,7 @@ export default function AutopilotStatus({
           answer: still on, still armed, and back by itself. Saying when is
           what stops the wait reading as the engine having died. */}
       {status.mode === 'waiting' && status.waitUntil !== undefined && (
-        <p className="m-0 mt-1 font-semibold leading-tight text-amber-800">
+        <p className="mt-3 mb-0 font-semibold text-amber-800">
           Disney asked Autopilot to slow down, so it is waiting until{' '}
           <Time time={syncedParkTimeAt(status.waitUntil)} />. It is still on and
           still armed, and carries on by itself then.
@@ -81,7 +110,7 @@ export default function AutopilotStatus({
           the screen, which is precisely the question asked when Autopilot
           "seems slow". */}
       {status.mode !== 'stopped' && status.consecutiveFailures > 0 && (
-        <p className="m-0 mt-1 leading-tight text-amber-800">
+        <p className="mt-3 mb-0 text-amber-800">
           <span className="font-semibold">
             {status.consecutiveFailures} failed{' '}
             {status.consecutiveFailures === 1 ? 'check' : 'checks'} in a row
@@ -116,10 +145,10 @@ function StoppedLine({
 }) {
   return (
     <>
-      <p className="m-0 mt-1 font-semibold leading-tight text-red-700">
+      <p className="mt-3 mb-0 font-semibold text-red-700">
         {whyStopped(status)}
       </p>
-      <Button type="small" className="mt-1" onClick={onRestart}>
+      <Button type="small" className="mt-2" onClick={onRestart}>
         Restart autopilot
       </Button>
     </>

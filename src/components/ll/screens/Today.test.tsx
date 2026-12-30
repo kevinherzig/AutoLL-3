@@ -370,9 +370,9 @@ describe('Today', () => {
 
   it('shows the next Lightning Lane and the next drop', () => {
     setup({ ll: { nextBookTime: new ParkTime(11) } });
-    expect(screen.getByText('Next Lightning Lane:')).toBeVisible();
+    expect(screen.getByText('Book again at:')).toBeVisible();
     expect(document.querySelector('time[datetime="11:00:00"]')).not.toBeNull();
-    expect(screen.getByText('Next drop:')).toBeVisible();
+    expect(screen.getByText('Next scheduled drop:')).toBeVisible();
     expect(document.querySelector('time[datetime="11:30:00"]')).not.toBeNull();
   });
 

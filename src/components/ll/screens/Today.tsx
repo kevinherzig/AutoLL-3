@@ -45,6 +45,8 @@ import {
   LockIcon,
   PulseIcon,
   SlidersIcon,
+  SoundIcon,
+  SunIcon,
 } from '@/icons/LineIcons';
 import kvdb from '@/kvdb';
 import { loadSavedPartyIds } from '@/savedParty';
@@ -285,19 +287,68 @@ export default function Today({ ref }: HomeTabProps) {
       subhead={<ContextStrip />}
       ref={ref}
     >
+      {freshness !== undefined && (
+        <p className="mt-3 mb-0 text-xs text-gray-600">
+          Plans and LL availability are current as of{' '}
+          {freshness === 0 ? 'just now' : `${freshness} min ago`}.
+        </p>
+      )}
       <section className="mt-3 rounded-2xl border border-gray-300 bg-white p-3.5">
-        {freshness !== undefined && (
-          <p className="mt-0 mb-2 text-xs text-gray-600">
-            Plans and LL availability are current as of{' '}
-            {freshness === 0 ? 'just now' : `${freshness} min ago`}.
-          </p>
-        )}
-        {enabled && rides.length > 0 ? (
-          <RideStatusList rows={rides} />
-        ) : (
-          <LatestEvent event={activity} />
-        )}
         <AutopilotStatus status={status} onRestart={restart} />
+        {enabled && rides.length > 0 && <RideStatusList rows={rides} />}
+        {(soundStatus !== 'unsupported' ||
+          (enabled &&
+            status.mode !== 'stopped' &&
+            awakeStatus !== 'unsupported')) && (
+          <div className="mt-3 flex flex-col gap-2 border-t border-gray-200 pt-3">
+            {soundStatus !== 'unsupported' && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2">
+                  <SoundIcon className="size-4 text-gray-500" />
+                  <span
+                    className={`text-sm ${
+                      soundStatus === 'armed' || !enabled
+                        ? 'text-gray-600'
+                        : 'font-semibold text-red-700'
+                    }`}
+                  >
+                    {soundStatus === 'armed'
+                      ? 'Alert sound is armed.'
+                      : enabled
+                        ? 'Alert sound is not armed, so alerts would be silent.'
+                        : 'Test alert sound before starting Autopilot.'}
+                  </span>
+                </span>
+                <Button
+                  type="small"
+                  className="shrink-0 whitespace-nowrap"
+                  onClick={checkSound}
+                >
+                  Test alarm
+                </Button>
+              </div>
+            )}
+            {enabled &&
+              status.mode !== 'stopped' &&
+              awakeStatus !== 'unsupported' && (
+                <div className="flex items-center gap-2">
+                  <SunIcon className="size-4 text-gray-500" />
+                  <p
+                    className={`my-0 text-sm ${
+                      awakeStatus === 'held'
+                        ? 'text-gray-600'
+                        : 'font-semibold text-red-700'
+                    }`}
+                  >
+                    {awakeStatus === 'held'
+                      ? 'Screen is being kept awake.'
+                      : 'Screen may sleep, which can slow or pause checks.'}
+                  </p>
+                </div>
+              )}
+          </div>
+        )}
+        <LatestEvent event={activity} />
       </section>
 
       {/* Pocket it sits beside the switch: once running, it is the tap made
@@ -462,50 +513,6 @@ export default function Today({ ref }: HomeTabProps) {
           Home Screen.
         </p>
       )}
-      {/* On iOS Safari the chime is not one channel of three, it is the only
-          one: `Notification` is undefined outside an installed web app and
-          vibration is unimplemented. A context that never unlocked, or that
-          iOS interrupted, is silent and announces nothing -- so the state is
-          shown, and there is a way to hear it on purpose rather than by
-          waiting for a real find and wondering. */}
-      {soundStatus !== 'unsupported' && (
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <span
-            className={`text-sm ${
-              soundStatus === 'armed' || !enabled
-                ? 'text-gray-600'
-                : 'font-semibold text-red-700'
-            }`}
-          >
-            {soundStatus === 'armed'
-              ? 'Alert sound is armed.'
-              : enabled
-                ? 'Alert sound is not armed, so alerts would be silent.'
-                : 'Test alert sound before starting Autopilot.'}
-          </span>
-          <Button type="small" onClick={checkSound}>
-            Test alarm
-          </Button>
-        </div>
-      )}
-      {/* Not once stopped: a stop gives the wake lock back on purpose, and
-          with nothing checking, "can slow or pause checks" was an alarm about
-          nothing. Restart takes the lock again, and the line comes back. */}
-      {enabled &&
-        status.mode !== 'stopped' &&
-        awakeStatus !== 'unsupported' && (
-          <p
-            className={`mt-3 text-sm ${
-              awakeStatus === 'held'
-                ? 'text-gray-600'
-                : 'font-semibold text-red-700'
-            }`}
-          >
-            {awakeStatus === 'held'
-              ? 'Screen is being kept awake.'
-              : 'Screen may sleep, which can slow or pause checks.'}
-          </p>
-        )}
       {unknown > 0 && (
         <p className="mt-3 text-sm font-semibold text-red-700">
           Disney is listing {unknown} attraction{unknown === 1 ? '' : 's'} this
@@ -530,21 +537,30 @@ export default function Today({ ref }: HomeTabProps) {
       )}
 
       {(ll.nextBookTime || nextDrop) && (
-        <p className="mt-3 text-sm">
+        <div className="mt-4 flex gap-2">
           {ll.nextBookTime && (
-            <>
-              <span className="font-semibold">Next Lightning Lane:</span>{' '}
-              <Time time={ll.nextBookTime} />
-            </>
+            <p className="my-0 flex-1 rounded-2xl border border-gray-300 bg-white px-3.5 py-2.5">
+              <span className="block text-xs font-bold tracking-wide text-gray-600 uppercase">
+                Book again at:
+              </span>{' '}
+              <Time
+                time={ll.nextBookTime}
+                className="font-display text-2xl leading-tight font-bold [&_span_span]:text-sm"
+              />
+            </p>
           )}
-          {ll.nextBookTime && nextDrop && ' · '}
           {nextDrop && (
-            <>
-              <span className="font-semibold">Next drop:</span>{' '}
-              <Time time={nextDrop} />
-            </>
+            <p className="my-0 flex-1 rounded-2xl border border-gray-300 bg-white px-3.5 py-2.5">
+              <span className="block text-xs font-bold tracking-wide text-gray-600 uppercase">
+                Next scheduled drop:
+              </span>{' '}
+              <Time
+                time={nextDrop}
+                className="font-display text-2xl leading-tight font-bold [&_span_span]:text-sm"
+              />
+            </p>
           )}
-        </p>
+        </div>
       )}
 
       <h3>Held ({held.length})</h3>
