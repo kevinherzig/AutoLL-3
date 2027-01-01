@@ -311,6 +311,23 @@ it controls, and this fork's worker would live on `mbs1234.github.io`.
 
 ## Syncing upstream
 
+**The original author has not deleted all instances.** He deleted AutoLL-2 and
+AutoLL-4, and he still maintains the rest, period:
+[mbs1234/AutoLL-5](https://github.com/mbs1234/AutoLL-5) is public and alive
+(recorded 2027-01-01; its last activity at that check was 2026-10-04 — AutoLL-3
+synced through 1.9.1, plus the new-look screens on their own branches, which is
+where this fork's UI port took its selected pieces from). When we next go back
+to compare and pull in features he has developed into ours, **that is the repo
+we pull them from** — registered locally as the remote `autoll5`. The parts of
+AutoLL-2 this fork still needs are preserved here regardless: the installer and
+runtime snapshots live on this repository's `pins/installer-a3531c6` and
+`pins/runtime-0926bc8` branches, tree-verified against the originals, so the
+deletions cost us nothing.
+
+The merge mechanics below run against `upstream` (mbs1234/AutoLL-3), which is
+still public; aim a feature pull at `autoll5` when one is planned, because that
+is where his maintenance continues.
+
 ```bash
 git fetch upstream
 git merge upstream/mickey
