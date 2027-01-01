@@ -65,6 +65,20 @@ describe('modifyOfferRequest()', () => {
     expect(body).not.toHaveProperty('offerType');
   });
 
+  it('carries the chosen offerType in the body, and none when unset', () => {
+    const individual = modifyOfferRequest(booking, {
+      now: at(12),
+      offerType: 'INDIVIDUAL',
+    });
+    expect(individual.targetedTimeSource).toBe('booked-start');
+    expect(individual.body.offerType).toBe('INDIVIDUAL');
+    const flex = modifyOfferRequest(booking, {
+      now: at(12),
+      offerType: 'FLEX',
+    });
+    expect(flex.body.offerType).toBe('FLEX');
+  });
+
   it('skips a past tipboard time and uses the booked start when that is still ahead', () => {
     const { body, targetedTimeSource } = modifyOfferRequest(booking, {
       now: at(15),
@@ -163,6 +177,31 @@ describe('runIllProbe()', () => {
     );
     expect(refusalCount()).toBe(1);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends and records the offerType it was given, and none when unset', async () => {
+    const bodies: unknown[] = [];
+    const send = jest.fn(async (data: unknown) => {
+      bodies.push(data);
+      return { status: 200, headers: {}, body: '{}' };
+    });
+    const withType = await runIllProbe({
+      booking,
+      send,
+      now: 100_000,
+      offerType: 'INDIVIDUAL',
+    });
+    expect(withType.record?.offerType).toBe('INDIVIDUAL');
+    expect(bodies[0]).toEqual(
+      expect.objectContaining({ offerType: 'INDIVIDUAL' })
+    );
+    const withoutType = await runIllProbe({
+      booking,
+      send,
+      now: 200_000,
+    });
+    expect(withoutType.record?.offerType).toBeUndefined();
+    expect(bodies[1]).not.toHaveProperty('offerType');
   });
 });
 

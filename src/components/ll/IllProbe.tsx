@@ -5,6 +5,7 @@ import { createBackup, shareBackup } from '@/autopilot/backup';
 import {
   IllProbeRecord,
   PROBE_CONFIRM,
+  ProbeOfferType,
   isLaterParkTime,
   loadProbes,
   probeTargetTime,
@@ -36,6 +37,7 @@ export function IllProbeButton({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string>();
   const [custom, setCustom] = useState('');
+  const [variant, setVariant] = useState<ProbeOfferType | ''>('');
   const parkNow = syncedParkTime();
   const chosen = probeTargetTime({
     now: parkNow,
@@ -60,6 +62,7 @@ export function IllProbeButton({
         nextAvailable,
         parkNow: now,
         override: typed && !typed.equals(chosen.time) ? typed : undefined,
+        offerType: variant || undefined,
         pushback: lastPushback(),
         send: data => ll.probeChangeOffer(data),
       });
@@ -83,6 +86,21 @@ export function IllProbeButton({
             value={shown}
             onChange={event => setCustom(event.target.value)}
           />
+        </label>
+        <label className="flex items-center gap-1 text-xs text-gray-600">
+          Offer type
+          <select
+            aria-label={`Offer type for ${booking.name}`}
+            className="rounded-sm border border-gray-300 px-1 py-0.5"
+            value={variant}
+            onChange={event =>
+              setVariant(event.target.value as ProbeOfferType | '')
+            }
+          >
+            <option value="">none</option>
+            <option value="INDIVIDUAL">INDIVIDUAL</option>
+            <option value="FLEX">FLEX</option>
+          </select>
         </label>
         <Button
           type="small"
@@ -158,6 +176,7 @@ function ProbeCard({ probe }: { probe: IllProbeRecord }) {
       </p>
       <p className="text-gray-600">
         {probe.path} · time from {probe.targetedTimeSource}
+        {probe.offerType ? ` · offerType ${probe.offerType}` : ''}
         {probe.truncated ? ' · body shortened' : ''}
       </p>
       <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-gray-50 p-2">

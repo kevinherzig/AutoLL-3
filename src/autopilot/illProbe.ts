@@ -35,6 +35,15 @@ export type TargetedTimeSource =
   | 'now+30'
   | 'override';
 
+/**
+ * The planning request's offer type. The decompiled app's planning models
+ * enumerate exactly these two; whether the modify-offer request accepts one
+ * for a Single Pass entitlement is the question the probe exists to answer.
+ * Left unset, the request carries no offerType at all, which is what every
+ * probe sent before this existed.
+ */
+export type ProbeOfferType = 'INDIVIDUAL' | 'FLEX';
+
 export interface ModifyOfferRequest {
   body: Record<string, unknown>;
   /**
@@ -87,6 +96,8 @@ export function modifyOfferRequest(
     nextAvailable?: ParkTime;
     /** A time typed next to the button. A past one is ignored. */
     override?: ParkTime;
+    /** Sent only when set; unset leaves the body without an offerType. */
+    offerType?: ProbeOfferType;
   }
 ): ModifyOfferRequest {
   const chosen = probeTargetTime({
@@ -109,6 +120,7 @@ export function modifyOfferRequest(
       experienceId: booking.facilityId,
       originalExperienceId: booking.experience?.id ?? booking.facilityId,
       originalEntitlementIds: booking.guests.map(guest => guest.entitlementId),
+      ...(options.offerType ? { offerType: options.offerType } : {}),
     },
   };
 }
@@ -118,6 +130,8 @@ export interface IllProbeRecord {
   path: string;
   name: string;
   targetedTimeSource: ModifyOfferRequest['targetedTimeSource'];
+  /** The request's offer type, when the probe sent one. */
+  offerType?: ProbeOfferType;
   request: Record<string, unknown>;
   status: number;
   headers: Record<string, string>;
@@ -337,6 +351,12 @@ export async function runIllProbe(options: {
   override?: ParkTime;
   /** Park-local now, used to refuse a past targeted time. */
   parkNow?: ParkTime;
+  /**
+   * The request's offer type. Unset leaves the request without one, which is
+   * the control the first probes used; INDIVIDUAL is the hypothesis the
+   * decompiled app's planning models point at.
+   */
+  offerType?: ProbeOfferType;
   send: ProbeSender;
   secrets?: string[];
   now?: number;
@@ -354,6 +374,7 @@ export async function runIllProbe(options: {
     now: options.parkNow ?? new ParkTime(0),
     nextAvailable: options.nextAvailable,
     override: options.override,
+    offerType: options.offerType,
   });
   const secrets = probeSecrets(options.booking, options.secrets);
   let result: ProbeHttpResult;
@@ -365,6 +386,7 @@ export async function runIllProbe(options: {
       path: MOD_OFFER_PATH,
       name: options.booking.name,
       targetedTimeSource,
+      ...(options.offerType ? { offerType: options.offerType } : {}),
       request: redactProbe(body, secrets),
       status: 0,
       headers: {},
@@ -384,6 +406,7 @@ export async function runIllProbe(options: {
     path: MOD_OFFER_PATH,
     name: options.booking.name,
     targetedTimeSource,
+    ...(options.offerType ? { offerType: options.offerType } : {}),
     request: redactProbe(body, secrets),
     status: result.status,
     headers: redactProbe(result.headers, secrets),
