@@ -4,7 +4,7 @@
 # vite build emits only the app bundle. The installer pages (index.html and
 # the bookmarklet it generates, start.html, autoloader.user.js, and the
 # rest) and sensor-data.js come from the AutoLL-2 revisions pinned in
-# .github/workflows/deploy.yml. Upstream URLs are then repointed at
+# .github/workflows/ci.yml. Upstream URLs are then repointed at
 # PAGES_ORIGIN. github.com/joelface/bg1 and github.com/jgeurts/bg1 stay:
 # they are the GPL attribution.
 #
@@ -34,7 +34,7 @@ read_yaml() {
       print
       exit
     }
-  ' .github/workflows/deploy.yml
+  ' .github/workflows/ci.yml
 }
 
 PAGES_ORIGIN=${PAGES_ORIGIN:-$(read_yaml PAGES_ORIGIN)}
@@ -48,7 +48,7 @@ if [ "$identity" != "$PAGES_ORIGIN" ]; then
   exit 1
 fi
 if [ -z "$INSTALLER_REV" ] || [ -z "$RUNTIME_REV" ]; then
-  echo "installer or runtime pin is missing from deploy.yml" >&2
+  echo "installer or runtime pin is missing from ci.yml" >&2
   exit 1
 fi
 

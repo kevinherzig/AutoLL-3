@@ -1,0 +1,51 @@
+name: CI
+
+# Typecheck, tests, and an assemble that fetches the pins. This workflow does
+# not publish site-ll and does not move the live tag. Deploying ll.herzig.net
+# is described in DEPLOY.md.
+
+on:
+  push:
+    branches: [main, 'cursor/**']
+  pull_request:
+    branches: [main, 'cursor/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # assemble-site.sh reads these. They are the origin the static pages are
+  # branded with, and the two preserved pin commits.
+  PAGES_ORIGIN: https://ll.herzig.net
+  # Parentless preservation of the a3531c6 installer tree. See docs/RELEASING.md.
+  AUTOLL2_INSTALLER_REV: e27be9298e595d7d69a8959e44e8fa11c61e796a
+  AUTOLL2_RUNTIME_REV: 0926bc8a71af55bc886f31c54d98f7a98b6b2a4d
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm run test:ci
+
+      # No --publish. This only proves the preserved pins still fetch and the
+      # site still assembles.
+      - name: Assemble site
+        run: bash scripts/assemble-site.sh
