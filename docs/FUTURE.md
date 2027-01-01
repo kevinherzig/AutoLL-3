@@ -556,6 +556,22 @@ it cannot be used at all.
    not show the change, and let the distribution of the ones that eventually
    appear set the window.
 
+6. **Does Disney's modify-offer request accept a Single Pass entitlement, and
+   under which offerType?** The probe in `src/autopilot/illProbe.ts` was built
+   for exactly this question and has never met a real Single Pass. The
+   experiment is two taps: hold one Single Pass in the Disney app — advance
+   purchase or park day, unredeemed — tap **Probe change offer** with Offer
+   type **none**, which is the control every probe sent before 2027-01-01,
+   wait out the 30-second gap, and repeat with **INDIVIDUAL**. Each run keeps
+   Disney's raw, redacted answer in the probe log. Reading the answers: a 4xx
+   on the control kills the MP-cast hypothesis as a one-liner; an offer on
+   either run names the branch, and the `offerType` Disney returns is the
+   decisive datum, because the follow-up `times`/`times/fulfill` calls still
+   hardcode `'FLEX'` and the probe refuses them — a live generate branch earns
+   extending those next, not celebrating. `reports/Single Pass time change.md`
+   carries the full argument, why INDIVIDUAL is the hypothesis, and what the
+   probe still structurally can reveal and can not.
+
 _Size:_ small, and it must be log lines rather than behaviour changes.
 
 ---
