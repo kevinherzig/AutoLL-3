@@ -81,10 +81,10 @@ day, every screen, and what to do when something breaks.
 [docs/USER-GUIDE.md](docs/USER-GUIDE.md) is the same text in this repository.
 
 Release notes for each version are on the
-[releases page](https://github.com/mbs1234/AutoLL-3/releases). Building,
-verifying a build and rolling one back are in
-[docs/RELEASING.md](docs/RELEASING.md); [FORK.md](FORK.md) explains why a plain
-upstream build does not run.
+[releases page](https://github.com/mbs1234/AutoLL-3/releases). Building and
+verifying a build are in [docs/RELEASING.md](docs/RELEASING.md). Deploying
+ll.herzig.net, and rolling that deploy back, is in [DEPLOY.md](DEPLOY.md).
+[FORK.md](FORK.md) explains why a plain upstream build does not run.
 
 ## Acknowledgements
 

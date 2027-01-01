@@ -29,10 +29,11 @@ Three separate gaps, worth understanding before touching the build:
 
 ## How this fork resolves them
 
-`.github/workflows/deploy.yml` builds `main`, overlays the static pages and
-runtime module from immutable AutoLL-2 commits, rewrites upstream URLs, and
-deploys to Pages. The current pins are `a3531c6` for the installer snapshot
-(from `goofy`) and `0926bc8` for the runtime snapshot (from `gh-pages`). The
+`.github/workflows/ci.yml` typechecks, tests, and assembles the site without
+publishing it. Deploying ll.herzig.net is [DEPLOY.md](DEPLOY.md): publishing
+`site-ll` is not a deploy, and moving the annotated tag `live` is. The
+installer pin is the parentless commit that preserves the `a3531c6` tree, and
+the runtime pin stays `0926bc8`. The
 repository is public, so the default `GITHUB_TOKEN` can read both commits:
 
 ```
@@ -121,7 +122,7 @@ all work regardless, and are the bulk of what this repository adds.
 | Pages URL repointed | `App.tsx`, `LoginForm.tsx`, `screens/News.tsx` + both `.test.tsx` | `LoginForm.tsx` is the critical one — it is the OneID `responderPage`. Wrong value breaks login entirely. |
 | Usage ping disabled | `src/ping.ts`, `src/ping.test.ts` | No reason for a personal build to phone home. `PING_ENABLED = false`. |
 | `repository` field | `package.json` | Points at this fork. |
-| Deploy workflow added | `.github/workflows/deploy.yml` | Upstream has no CI; it builds and commits to `goofy` by hand. |
+| CI workflow | `.github/workflows/ci.yml` | Typecheck, tests, and an assemble that does not publish. Deploying is `DEPLOY.md`. |
 
 ## Verified
 
@@ -184,12 +185,9 @@ clients (`harness/`, `vite.harness.config.mts`) with a scenario picker; see the
 README. The fakes never send a request, and the harness's own Vite config is
 what keeps it out of the bundle the bookmarklet loads.
 
-**What gates a publish.** `deploy.yml` runs `npm run typecheck` and
-`npm run test:ci` in its own build job, before the bundle is built, and its
-`deploy` job is `needs: build` — so a failure there skips the publish and Pages
-keeps serving what is already live. That gate is inside `deploy.yml` rather
-than a dependency on the Check workflow, because nothing then has to fire, be
-named, or stay wired for it to hold.
+**What gates CI.** `ci.yml` runs `npm run typecheck`, `npm run test:ci`, and
+`scripts/assemble-site.sh` without `--publish`. It does not publish `site-ll`
+and it does not move `live`. A deploy follows [DEPLOY.md](DEPLOY.md).
 
 `vite build` is why it is needed: esbuild strips types without checking them,
 so `tsc --noEmit` is the only typechecker either repo has, and until this was
@@ -199,9 +197,7 @@ in every one of them. That reasoning was stronger when there was no local
 toolchain and a prettier nit cost a push and a round trip; `npm run lint:fix`
 now runs on the development machine.
 
-Dispatching `deploy.yml` with `skip_checks: true` publishes without the gate.
-It exists for a park morning with a red unrelated test and nothing else — and
-now that no suite is expected to be red, reach for it correspondingly less.
+CI has no skip switch. A red typecheck, test, or assemble stays red.
 
 ## Scope
 

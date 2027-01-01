@@ -54,6 +54,9 @@ curl -s https://ll.herzig.net/bg1.js | shasum -a 256
 Build the commit the manifest names, not a branch — the build embeds its own
 revision, so a build of a different commit will differ for that reason alone.
 
+Deploying the self-hosted site is a separate step from publishing `site-ll`.
+The procedure, including rollback, is [DEPLOY.md](../DEPLOY.md).
+
 ## Releasing, and rolling back
 
 A tagged release is that pair of manifest files together with the tag, and both
@@ -64,7 +67,8 @@ which is what makes a rollback a one-command operation rather than a rebuild
 from memory:
 
 ```bash
-gh workflow run deploy.yml --ref autoll3-v1.3.0
+See DEPLOY.md. Rolling ll.herzig.net back means moving the `live` tag, not
+re-running a workflow.
 ```
 
 The release is not complete until `gh release view` lists both manifest files; a
@@ -95,19 +99,22 @@ git clone --branch site-ll --depth 1 https://github.com/kevinherzig/AutoLL-3.git
 
 Point the nginx `root` at that checkout. Do not expose its `.git` directory.
 
-`scripts/assemble-site.sh` is the assembly the deploy workflow runs: a fresh
-`vite build`, the pinned AutoLL-2 installer pages and `sensor-data.js`, the
+`scripts/assemble-site.sh` is the assembly CI runs: a fresh
+`vite build`, the pinned installer pages and `sensor-data.js`, the
 URL rewrite onto `https://ll.herzig.net`, the user guide and the release
-manifest. Rebuild and publish a replacement branch with:
+manifest. Rebuild and publish a replacement `site-ll` branch with:
 
 ```bash
 bash scripts/assemble-site.sh --publish
 git push origin site-ll
 ```
 
+That publishes the branch. It does not deploy. Moving the `live` tag, after
+Kevin approves, is the deploy. See [DEPLOY.md](../DEPLOY.md).
+
 `--publish` commits `dist/` onto the local `site-ll` branch and does not push.
 The script needs GNU `find`, `sed` and `sha256sum`, and a network path to the
-public AutoLL-2 pins. `github.com/joelface/bg1` and `github.com/jgeurts/bg1`
+preserved pins on this repository. `github.com/joelface/bg1` and `github.com/jgeurts/bg1`
 are left in `contact.html`; those are the GPL attribution.
 
 ## It depends on the preserved pins to publish
@@ -138,9 +145,9 @@ implicit branch update.
 ## What the pipeline guarantees
 
 `main` is protected: a pull request, a passing `check` run, linear history, no
-force-pushes. The deploy gates independently on typecheck and the full test
-suite, and if either fails the publish is skipped and Pages keeps serving the
-build already on your phone.
+force-pushes. CI runs typecheck, the full test suite, and an assemble without
+publishing. A green CI run is not a deploy. Deploying ll.herzig.net is
+[DEPLOY.md](../DEPLOY.md).
 
 A green pipeline is not evidence about the sensor path. No test in this
 repository loads `src/api/sensor-data.ts` — `jest.config.js` maps it to a mock —

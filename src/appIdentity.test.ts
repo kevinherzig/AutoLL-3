@@ -98,9 +98,9 @@ describe('this build knows which build it is', () => {
     );
   });
 
-  it('is the origin the deploy workflow brands the static site with', () => {
+  it('is the origin the CI workflow brands the static site with', () => {
     const yml = readFileSync(
-      join(process.cwd(), '.github/workflows/deploy.yml'),
+      join(process.cwd(), '.github/workflows/ci.yml'),
       'utf8'
     );
     const origin = yml.match(/^ {2}PAGES_ORIGIN: (\S+)/m)?.[1];
