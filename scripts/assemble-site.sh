@@ -55,10 +55,25 @@ fi
 cache=${ASSEMBLE_CACHE:-${TMPDIR:-/tmp}/autoll3-assemble}
 mkdir -p "$cache"
 
+# mbs1234/AutoLL-2 was deleted. Both pins now live on this repository.
+# The installer commit is parentless: GitHub would not store a3531c6 without
+# its missing parent. Its tree is still the a3531c6 tree, checked below.
+PIN_REPO=https://github.com/kevinherzig/AutoLL-3.git
+# Tree of a3531c6621cd8dd76582224792fceb635c93be12, the deleted AutoLL-2
+# installer commit. assemble-site.sh refuses any other installer tree.
+INSTALLER_TREE=493d342eece9de9ae5e50fa8236619c4fb836c66
+
 fetch_pin() {
   local rev=$1 dest=$2
+  if [ -d "$dest/.git" ]; then
+    local remote
+    remote=$(git -C "$dest" remote get-url origin 2>/dev/null || true)
+    if [ "$remote" != "$PIN_REPO" ]; then
+      rm -rf "$dest"
+    fi
+  fi
   if [ ! -d "$dest/.git" ]; then
-    git clone --filter=blob:none --no-checkout https://github.com/mbs1234/AutoLL-2.git "$dest"
+    git clone --filter=blob:none --no-checkout "$PIN_REPO" "$dest"
   fi
   git -C "$dest" fetch --depth 1 origin "$rev"
   git -C "$dest" checkout --detach --force FETCH_HEAD
@@ -77,6 +92,11 @@ fetch_pin "$INSTALLER_REV" "$cache/installer"
 fetch_pin "$RUNTIME_REV" "$cache/runtime"
 installer=$cache/installer
 runtime=$cache/runtime
+installer_tree=$(git -C "$installer" rev-parse 'HEAD^{tree}')
+if [ "$installer_tree" != "$INSTALLER_TREE" ]; then
+  echo "installer tree is $installer_tree, wanted $INSTALLER_TREE from a3531c6" >&2
+  exit 1
+fi
 
 npm run build
 
@@ -182,8 +202,8 @@ runtime_rev=$(git -C "$runtime" rev-parse HEAD)
       exit 1
     }
   done
-  printf '{\n  "application": "AutoLL-3",\n  "sourceRevision": "%s",\n  "installerRevision": "%s",\n  "runtimeModuleRevision": "%s",\n  "fileManifest": "autoll3-files.sha256"\n}\n' \
-    "$SOURCE_REV" "$installer_rev" "$runtime_rev" > autoll3-release.json
+  printf '{\n  "application": "AutoLL-3",\n  "sourceRevision": "%s",\n  "installerRevision": "%s",\n  "installerTree": "%s",\n  "installerTreeFrom": "a3531c6621cd8dd76582224792fceb635c93be12",\n  "runtimeModuleRevision": "%s",\n  "fileManifest": "autoll3-files.sha256"\n}\n' \
+    "$SOURCE_REV" "$installer_rev" "$installer_tree" "$runtime_rev" > autoll3-release.json
 )
 
 # The bookmarklet is the #bm-script function, minified the same way index.html

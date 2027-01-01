@@ -110,12 +110,30 @@ The script needs GNU `find`, `sed` and `sha256sum`, and a network path to the
 public AutoLL-2 pins. `github.com/joelface/bg1` and `github.com/jgeurts/bg1`
 are left in `contact.html`; those are the GPL attribution.
 
-## It depends on AutoLL-2 to publish
+## It depends on the preserved pins to publish
 
-The inherited assets the published site is assembled from come from immutable
-AutoLL-2 revisions pinned in the deploy workflow. AutoLL-2 must stay public for
-AutoLL-3 to build a site; moving those pins is an explicit reviewed release
-change rather than an implicit branch update.
+The inherited assets the published site is assembled from used to come from
+immutable AutoLL-2 revisions on `mbs1234/AutoLL-2`. That repository was deleted.
+`scripts/assemble-site.sh` now fetches both pins anonymously from
+`https://github.com/kevinherzig/AutoLL-3.git`.
+
+- Runtime stays `0926bc8a71af55bc886f31c54d98f7a98b6b2a4d`, on branch
+  `pins/runtime-0926bc8` and tag `runtime-0926bc8`. That commit is also still
+  on public `mbs1234/bg1`.
+- The original installer commit `a3531c6621cd8dd76582224792fceb635c93be12`
+  survived only as a shallow cache. GitHub would not store it without its
+  parent `00eaada6ebad29de746457aefe072ac92a8f6898`, which did not survive.
+  The published installer pin is therefore a parentless commit,
+  `e27be9298e595d7d69a8959e44e8fa11c61e796a`, whose tree is exactly the
+  `a3531c6` tree `493d342eece9de9ae5e50fa8236619c4fb836c66`. It is on branch
+  `pins/installer-a3531c6` and tag `installer-a3531c6`.
+- After fetching, the script fails unless the installer commit's tree SHA
+  equals `493d342eece9de9ae5e50fa8236619c4fb836c66`. `autoll3-release.json`
+  records the new installer commit, that tree, and that the tree came from
+  `a3531c6`.
+
+Moving either pin remains an explicit reviewed release change rather than an
+implicit branch update.
 
 ## What the pipeline guarantees
 
